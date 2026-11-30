@@ -43,8 +43,10 @@ changes are performed by building ttyp.
 
 ## Using your phone
 
-- Tap Keyboard to bring up your keyboard. Use the key bar for Esc, Tab, arrows,
-  Ctrl+C, and Enter; More keys includes the other Ctrl combinations and navigation.
+- Tap Keyboard to bring up your keyboard. Tap Keys to show or hide a tray with
+  Esc, Tab, Shift+Tab, Ctrl+C, arrows, and Enter. The tray stays open between
+  presses, works with your keyboard up or down, and leaves the terminal grid
+  the same size. Tap More keys for other Ctrl combinations and navigation.
 - Compose opens a native text editor suitable for paste and iPhone dictation.
   Insert transfers the draft to its original tab without pressing Enter. The
   application controls bracketed-paste behavior; press Enter separately to submit.

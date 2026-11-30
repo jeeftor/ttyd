@@ -5,10 +5,12 @@ import './style/phone.scss';
 
 const root = document.createElement('main');
 root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button id="new">＋</button><button id="menu">⋯</button></nav>
-<div id="status" role="status">Connecting…</div><section id="screen"><div id="terminal"></div></section>
+<div id="status" role="status">Connecting…</div>
+<div id="terminal-area"><section id="screen"><div id="terminal"></div></section>
+<section id="key-tray" aria-label="Terminal keys" hidden><div id="keys"></div>
+<button id="extra" aria-controls="more" aria-expanded="false">More keys</button><div id="more" hidden></div></section></div>
 <section id="composer" hidden><label for="draft">Prompt draft</label><textarea id="draft" autocapitalize="off" spellcheck="false" placeholder="Compose or dictate a prompt…"></textarea><button id="insert">Insert into terminal</button><button id="dismiss">Hide draft</button></section>
-<div id="keys"></div><div id="more" hidden></div>
-<footer><button id="keyboard">Keyboard</button><button id="compose">Compose</button><button id="read">Read / copy</button><button id="extra">More keys</button></footer>
+<footer><button id="keyboard">Keyboard</button><button id="compose">Compose</button><button id="read">Read / copy</button><button id="toggle-keys" aria-controls="key-tray" aria-expanded="false">Keys</button></footer>
 <dialog id="reader"><button id="read-close">Close</button><button id="copy">Copy all</button><button id="refresh">Refresh</button><pre id="output"></pre></dialog>`;
 document.body.append(root);
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -212,10 +214,7 @@ function key(label: string, sequence: string | (() => string), parent = 'keys') 
     const button = document.createElement('button');
     button.textContent = label;
     button.addEventListener('pointerdown', event => event.preventDefault());
-    button.onclick = () => {
-        send(typeof sequence === 'function' ? sequence() : sequence);
-        term.focus();
-    };
+    button.onclick = () => send(typeof sequence === 'function' ? sequence() : sequence);
     element(parent).append(button);
 }
 key('Esc', '\x1b');
@@ -241,10 +240,25 @@ for (const [label, code] of [
 ])
     key(label, code, 'more');
 element('keyboard').onclick = () => term.focus();
-element('extra').onclick = () => {
-    element('more').hidden = !element('more').hidden;
-    layout();
+const toggleKeys = element('toggle-keys');
+const keyTray = element('key-tray');
+const extraKeys = element('extra');
+const moreKeys = element('more');
+for (const toggle of [toggleKeys, extraKeys]) toggle.addEventListener('pointerdown', event => event.preventDefault());
+function showMoreKeys(show: boolean) {
+    moreKeys.hidden = !show;
+    extraKeys.setAttribute('aria-expanded', String(show));
+}
+toggleKeys.onclick = () => {
+    const show = keyTray.hidden;
+    keyTray.hidden = !show;
+    toggleKeys.setAttribute('aria-expanded', String(show));
+    if (!show) {
+        showMoreKeys(false);
+        keyTray.scrollTop = 0;
+    }
 };
+extraKeys.onclick = () => showMoreKeys(moreKeys.hidden);
 element('new').onclick = () => request('create');
 element('menu').onclick = () => {
     const id = active;

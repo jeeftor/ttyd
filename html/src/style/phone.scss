@@ -170,6 +170,13 @@ dialog .actions { position: sticky; top: -12px; padding: 4px 0; background: var(
 #grid { margin: 4px 0 10px; color: var(--muted); font-size: 13px; }
 pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px monospace; user-select: text; -webkit-user-select: text; }
 
+@media (max-width: 600px), (pointer: coarse) {
+  nav { padding-block: 1px; }
+  nav button { min-height: 38px; }
+  footer { padding-block: 0; }
+  #keys button, #extra, #more button { min-height: 40px; }
+}
+
 @media (max-width: 600px) {
   dialog {
     position: fixed;

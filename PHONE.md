@@ -43,7 +43,8 @@ changes are performed by building ttyp.
 
 ## Using your phone
 
-- Use the bottom toolbar for Keyboard, Compose, Read / copy, and Keys. Tap
+- The compact tab strip leaves more room for terminal output. Use the bottom
+  toolbar for Keyboard, Compose, Read / copy, and Keys. Tap
   Keyboard to bring up your keyboard. Tap Keys to show or hide a tray with
   Esc, Tab, Shift+Tab, Ctrl+C, arrows, and Enter. The tray stays open between
   presses, works with your keyboard up or down, and leaves the terminal grid

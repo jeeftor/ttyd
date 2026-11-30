@@ -213,7 +213,8 @@ term.onBinary(data => {
 function key(label: string, sequence: string | (() => string), parent = 'keys') {
     const button = document.createElement('button');
     button.textContent = label;
-    button.addEventListener('pointerdown', event => event.preventDefault());
+    // WebKit can dispatch mousedown from a tap even when pointerdown is canceled.
+    button.addEventListener('mousedown', event => event.preventDefault());
     button.onclick = () => send(typeof sequence === 'function' ? sequence() : sequence);
     element(parent).append(button);
 }
@@ -244,7 +245,7 @@ const toggleKeys = element('toggle-keys');
 const keyTray = element('key-tray');
 const extraKeys = element('extra');
 const moreKeys = element('more');
-for (const toggle of [toggleKeys, extraKeys]) toggle.addEventListener('pointerdown', event => event.preventDefault());
+for (const toggle of [toggleKeys, extraKeys]) toggle.addEventListener('mousedown', event => event.preventDefault());
 function showMoreKeys(show: boolean) {
     moreKeys.hidden = !show;
     extraKeys.setAttribute('aria-expanded', String(show));

@@ -203,6 +203,10 @@ static void execute(uv_work_t* work) {
   json_object_put(ids);
   ids = windows();
   json_object* tabs = json_object_new_array();
+  char cols[16], rows[16];
+  snprintf(cols, sizeof(cols), "%d", j->cols);
+  snprintf(rows, sizeof(rows), "%d", j->rows);
+  bool status_visible = false;
   for (size_t i = 0; i < json_object_array_length(ids); i++) {
     const char* wid = json_object_get_string(json_object_array_get_idx(ids, i));
     json_object* tab = json_object_new_object();
@@ -211,17 +215,22 @@ static void execute(uv_work_t* work) {
     out[strcspn(out, "\r\n")] = 0;
     json_object_object_add(tab, "name", json_object_new_string(out));
     free(out);
-    RUN("display-message", "-p", "-t", (char*)wid, "#{window_active}");
-    json_object_object_add(tab, "active", json_object_new_boolean(atoi(out)));
+    int active = 0, width = 0, height = 0;
+    char size_mode[16] = {0}, status[16] = {0};
+    RUN("display-message", "-p", "-t", (char*)wid,
+        "#{window_active} #{window_width} #{window_height} #{window-size} #{status}");
+    sscanf(out, "%d %d %d %15s %15s", &active, &width, &height, size_mode, status);
     free(out);
-    char cols[16], rows[16];
-    snprintf(cols, sizeof(cols), "%d", j->cols);
-    snprintf(rows, sizeof(rows), "%d", j->rows);
-    RUN("resize-window", "-t", (char*)wid, "-x", cols, "-y", rows);
-    free(out);
+    json_object_object_add(tab, "active", json_object_new_boolean(active));
+    status_visible |= status[0] && strcmp(status, "off");
+    // tmux redraws the client even when resize-window requests the current size.
+    if (width != j->cols || height != j->rows || strcmp(size_mode, "manual")) {
+      RUN("resize-window", "-t", (char*)wid, "-x", cols, "-y", rows);
+      free(out);
+    }
     json_object_array_add(tabs, tab);
   }
-  if (json_object_array_length(ids)) {
+  if (status_visible) {
     RUN("set-option", "-t", phone_session, "status", "off");
     free(out);
   }

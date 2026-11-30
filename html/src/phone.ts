@@ -120,10 +120,8 @@ function send(data: string) {
     terminal.send(encoder.encode(`0${data}`));
 }
 function dimensions() {
-    term.resize(cols, rows);
+    if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows);
     element('grid').textContent = `${cols} × ${rows} · ${phone ? 'Phone' : 'Shared workspace'}`;
-    if (terminal?.readyState === WebSocket.OPEN)
-        terminal.send(encoder.encode(`1${JSON.stringify({ columns: cols, rows })}`));
     layout();
 }
 function connectTerminal() {
@@ -230,6 +228,10 @@ term.onData(data => {
     const modified = armed && /^[a-z]$/i.test(data);
     if (armed) setCtrl(false);
     send(modified ? String.fromCharCode(data.toUpperCase().charCodeAt(0) - 64) : data);
+});
+term.onResize(({ cols, rows }) => {
+    if (terminal?.readyState === WebSocket.OPEN)
+        terminal.send(encoder.encode(`1${JSON.stringify({ columns: cols, rows })}`));
 });
 term.onBinary(data => {
     if (terminal?.readyState === WebSocket.OPEN) terminal.send(Uint8Array.from(`0${data}`, char => char.charCodeAt(0)));

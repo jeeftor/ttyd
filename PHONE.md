@@ -64,7 +64,8 @@ changes are performed by building ttyp.
   only detaches.
 - A connected phone controls terminal dimensions. Desktop browsers mirror that
   grid. Phone connections stop holding sizing after their heartbeat expires.
-  Without a phone, desktop clients provide dimensions.
+  Without a phone, desktop clients provide dimensions. Heartbeats with the
+  same dimensions leave the terminal alone.
 
 A server restart preserves the tmux workspace. A host reboot or tmux server exit
 does not preserve running processes. For systemd, keep tmux outside the service's

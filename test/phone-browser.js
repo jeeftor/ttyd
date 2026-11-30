@@ -15,9 +15,18 @@ let browser;
     const phone = await context.newPage();
     const errors=[];phone.on('pageerror',error=>errors.push(error.message));
     const sent = [];
-    phone.on('websocket',ws=>ws.on('framesent',({payload})=>{
-        if(Buffer.isBuffer(payload) && payload[0]===48) sent.push(payload.subarray(1).toString());
-    }));
+    let management, resizeRequests = 0, redraws = 0;
+    const isState = ({payload}) => typeof payload === 'string' && payload.includes('"tabs"');
+    phone.on('websocket',ws=>{
+        ws.on('framesent',({payload})=>{
+            if(Buffer.isBuffer(payload) && payload[0]===48) sent.push(payload.subarray(1).toString());
+            if(Buffer.isBuffer(payload) && payload[0]===49) resizeRequests++;
+        });
+        ws.on('framereceived',frame=>{
+            if(isState(frame)) management = ws;
+            if(Buffer.isBuffer(frame.payload) && frame.payload[0]===48 && frame.payload.includes('\x1b[H')) redraws++;
+        });
+    });
     await phone.goto(`http://127.0.0.1:${port}/`);
     await phone.locator('#tabs button').first().waitFor();
     assert.equal(await phone.getByRole('button',{name:'New tab',exact:true}).isVisible(),true);
@@ -31,6 +40,11 @@ let browser;
     await phone.locator('#read').tap();
     await phone.waitForFunction(()=>document.querySelector('#output').textContent!=='Loading…');
     await phone.locator('#read-close').tap();
+    await management.waitForEvent('framereceived',{predicate:isState});
+    const idle = {resizeRequests,redraws};
+    await management.waitForEvent('framereceived',{predicate:isState});
+    await delay(100);
+    assert.deepEqual({resizeRequests,redraws},idle,'A steady viewport should stay quiet across heartbeats');
     await phone.locator('#menu').tap();
     assert.match(await phone.locator('#grid').innerText(),/^\d+ × \d+ · (Phone|Shared workspace)$/);
     await phone.getByRole('button',{name:'Done',exact:true}).tap();
@@ -128,8 +142,10 @@ let browser;
     await keys.tap();
     await phone.screenshot({path:'output/playwright/ttyp-keys.png'});
     await keys.tap();
+    const beforeResize = resizeRequests;
     await phone.setViewportSize({width:320,height:420});
     await delay(2500);
+    assert.ok(resizeRequests>beforeResize,'A smaller viewport should still resize the terminal');
     const bounds=await phone.locator('footer').boundingBox(); assert.ok(bounds.y+bounds.height<=421);
     const controls = await phone.locator('footer button').evaluateAll(buttons=>
         buttons.map(button=>button.getBoundingClientRect().toJSON()));

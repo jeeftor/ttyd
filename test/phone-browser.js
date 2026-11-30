@@ -20,6 +20,7 @@ let browser;
     }));
     await phone.goto(`http://127.0.0.1:${port}/`);
     await phone.locator('#tabs button').first().waitFor();
+    assert.equal(await phone.getByRole('button',{name:'New tab',exact:true}).isVisible(),true);
     const keys = phone.getByRole('button',{name:'Keys',exact:true});
     const tray = phone.getByRole('region',{name:'Terminal keys'});
     const terminalInput = phone.locator('.xterm-helper-textarea');
@@ -112,19 +113,34 @@ let browser;
     await phone.waitForFunction(()=>document.querySelector('#tabs button').getAttribute('aria-pressed')==='true');
     const phoneGrid = await grid();
     await desktop.waitForFunction(grid=>document.querySelector('#grid').textContent.startsWith(grid),phoneGrid);
-    await phone.setViewportSize({width:390,height:420});
+    await fs.mkdir('output/playwright',{recursive:true});
+    await phone.screenshot({path:'output/playwright/ttyp-phone.png'});
+    await keys.tap();
+    await phone.screenshot({path:'output/playwright/ttyp-keys.png'});
+    await keys.tap();
+    await phone.setViewportSize({width:320,height:420});
     await delay(2500);
     const bounds=await phone.locator('footer').boundingBox(); assert.ok(bounds.y+bounds.height<=421);
+    const controls = await phone.locator('footer button').evaluateAll(buttons=>
+        buttons.map(button=>button.getBoundingClientRect().toJSON()));
+    assert.equal(controls.length,4);
+    for(const control of controls) {
+        assert.equal(control.top,controls[0].top);
+        assert.ok(control.width>=44 && control.height>=44);
+        assert.ok(control.left>=0 && control.right<=320);
+    }
     await keys.tap();
     await phone.getByRole('button',{name:'More keys',exact:true}).tap();
     const trayBounds = await tray.boundingBox();
     assert.ok(trayBounds.y>=bounds.y-(await phone.locator('#screen').boundingBox()).height);
     assert.ok(trayBounds.y+trayBounds.height<=bounds.y);
     await phone.getByRole('button',{name:'Page Down',exact:true}).scrollIntoViewIfNeeded();
-    await fs.mkdir('output/playwright',{recursive:true});
-    await phone.screenshot({path:'output/playwright/ttyp-keys.png'});
+    await phone.screenshot({path:'output/playwright/ttyp-compact.png'});
     await keys.tap();
-    await phone.screenshot({path:'output/playwright/ttyp-phone.png'});
+    await phone.locator('#menu').tap();
+    const menuBounds = await phone.getByRole('dialog',{name:'Terminal menu'}).boundingBox();
+    assert.ok(Math.abs(menuBounds.y+menuBounds.height-420)<=1);
+    await phone.getByRole('button',{name:'Done',exact:true}).tap();
     assert.deepEqual(errors,[]);
     console.log('PASS: phone menu, Ctrl modifier, arrow repeat, key tray, compose/submit/read, tabs, mirroring, reduced viewport');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{

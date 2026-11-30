@@ -4,15 +4,20 @@ import '@xterm/xterm/css/xterm.css';
 import './style/phone.scss';
 
 const root = document.createElement('main');
-root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button id="new">＋</button><button id="menu" aria-label="Terminal menu" aria-haspopup="dialog">⋯</button></nav>
+root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button id="new" aria-label="New tab">+</button><button id="menu" aria-label="Terminal menu" aria-haspopup="dialog">⋯</button></nav>
 <div id="status" role="status">Connecting…</div>
 <div id="terminal-area"><section id="screen"><div id="terminal"></div></section>
 <section id="key-tray" aria-label="Terminal keys" hidden><div id="keys"></div>
 <button id="extra" aria-controls="more" aria-expanded="false">More keys</button><div id="more" hidden></div></section></div>
-<section id="composer" hidden><label for="draft">Prompt draft</label><textarea id="draft" autocapitalize="off" spellcheck="false" placeholder="Compose or dictate a prompt…"></textarea><button id="insert">Insert into terminal</button><button id="dismiss">Hide draft</button></section>
-<footer><button id="keyboard">Keyboard</button><button id="compose">Compose</button><button id="read">Read / copy</button><button id="toggle-keys" aria-controls="key-tray" aria-expanded="false">Keys</button></footer>
-<dialog id="terminal-menu" aria-label="Terminal menu"><p id="grid"></p><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></dialog>
-<dialog id="reader"><button id="read-close">Close</button><button id="copy">Copy all</button><button id="refresh">Refresh</button><pre id="output"></pre></dialog>`;
+<section id="composer" hidden><label for="draft">Prompt draft</label><textarea id="draft" autocapitalize="off" spellcheck="false" placeholder="Compose or dictate a prompt…"></textarea><div class="actions"><button id="insert">Insert into terminal</button><button id="dismiss">Hide draft</button></div></section>
+<footer aria-label="Terminal controls">
+<button id="keyboard"><span class="keyboard-icon" aria-hidden="true"></span>Keyboard</button>
+<button id="compose"><span aria-hidden="true">✎</span>Compose</button>
+<button id="read"><span aria-hidden="true">▤</span>Read / copy</button>
+<button id="toggle-keys" aria-controls="key-tray" aria-expanded="false"><span class="key-icon" aria-hidden="true">•••</span>Keys</button>
+</footer>
+<dialog id="terminal-menu" aria-label="Terminal menu"><p id="grid"></p><div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
+<dialog id="reader" aria-label="Terminal output"><div class="actions"><button id="read-close">Close</button><button id="copy">Copy all</button><button id="refresh">Refresh</button></div><pre id="output"></pre></dialog>`;
 document.body.append(root);
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = (text: string) => {
@@ -21,7 +26,7 @@ const status = (text: string) => {
 const term = new Terminal({
     fontSize: 14,
     fontFamily: 'TTYD Nerd Font, monospace',
-    theme: { background: '#17191d' },
+    theme: { background: '#101419', foreground: '#e6edf2', cursor: '#8ce6c8' },
     scrollback: 5000,
 });
 const fit = new FitAddon();
@@ -179,7 +184,7 @@ async function connect() {
             updateTabs();
             dimensions();
             connectTerminal();
-            status(state.error || (tabs.length ? '' : 'No terminals. Tap ＋ to open a shell.'));
+            status(state.error || (tabs.length ? '' : 'No terminals. Tap + to open a shell.'));
             if (flight?.op === 'insert' && !state.error) {
                 const id = String(flight.fields.id);
                 if (drafts.get(id) === flight.fields.text) drafts.delete(id);

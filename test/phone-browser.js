@@ -26,6 +26,11 @@ let browser;
     const terminalInput = phone.locator('.xterm-helper-textarea');
     const grid = () => phone.locator('#grid').textContent().then(status=>status.split(' · ')[0]);
     assert.equal(await phone.locator('#status').textContent(),'');
+    await phone.evaluate(async()=>{ await document.fonts.ready; });
+    // Capturing output waits for a server response with the fitted terminal size.
+    await phone.locator('#read').tap();
+    await phone.waitForFunction(()=>document.querySelector('#output').textContent!=='Loading…');
+    await phone.locator('#read-close').tap();
     await phone.locator('#menu').tap();
     assert.match(await phone.locator('#grid').innerText(),/^\d+ × \d+ · (Phone|Shared workspace)$/);
     await phone.getByRole('button',{name:'Done',exact:true}).tap();

@@ -14,12 +14,20 @@ let browser;
     const context = await browser.newContext({viewport:{width:390,height:844},screen:{width:390,height:844},isMobile:true,hasTouch:true});
     const phone = await context.newPage();
     const errors=[];phone.on('pageerror',error=>errors.push(error.message));
+    const sent = [];
+    phone.on('websocket',ws=>ws.on('framesent',({payload})=>{
+        if(Buffer.isBuffer(payload) && payload[0]===48) sent.push(payload.subarray(1).toString());
+    }));
     await phone.goto(`http://127.0.0.1:${port}/`);
     await phone.locator('#tabs button').first().waitFor();
     const keys = phone.getByRole('button',{name:'Keys',exact:true});
     const tray = phone.getByRole('region',{name:'Terminal keys'});
     const terminalInput = phone.locator('.xterm-helper-textarea');
-    const grid = () => phone.locator('#status').textContent().then(status=>status.split(' · ')[0]);
+    const grid = () => phone.locator('#grid').textContent().then(status=>status.split(' · ')[0]);
+    assert.equal(await phone.locator('#status').textContent(),'');
+    await phone.locator('#menu').tap();
+    assert.match(await phone.locator('#grid').innerText(),/^\d+ × \d+ · (Phone|Shared workspace)$/);
+    await phone.getByRole('button',{name:'Done',exact:true}).tap();
     const screen = await phone.locator('#screen').boundingBox();
     const initialGrid = await grid();
     assert.equal(await tray.isVisible(),false);
@@ -53,15 +61,57 @@ let browser;
     await phone.locator('#read').click();
     await phone.waitForFunction(()=>document.querySelector('#output').textContent.includes('phone-browser-check'));
     await phone.locator('#read-close').click();
+    await keys.tap();
+    const ctrl = phone.getByRole('button',{name:'Ctrl',exact:true});
+    const beforeCtrl = sent.length;
+    await ctrl.tap();
+    assert.equal(await ctrl.getAttribute('aria-pressed'),'true');
+    await phone.keyboard.type('az');
+    assert.equal(await ctrl.getAttribute('aria-pressed'),'false');
+    await phone.getByRole('button',{name:'Ctrl+C',exact:true}).tap();
+    await delay(100);
+    assert.deepEqual(sent.slice(beforeCtrl),['\x01','z','\x03']);
+    const touch = engine === chromium ? await context.newCDPSession(phone) : null;
+    for(const [label,code] of [['↑','A'],['↓','B']]) {
+        const arrow = phone.getByRole('button',{name:label,exact:true});
+        const count = () => sent.filter(data=>data===`\x1b[${code}` || data===`\x1bO${code}`).length;
+        const before = count();
+        await arrow.tap();
+        await delay(100);
+        assert.equal(count(),before+1);
+        if(touch) {
+            const {x,y,width,height} = await arrow.boundingBox();
+            await touch.send('Input.dispatchTouchEvent',{
+                type:'touchStart',touchPoints:[{x:x+width/2,y:y+height/2}]
+            });
+        } else {
+            await arrow.hover();
+            await phone.mouse.down();
+        }
+        await delay(730);
+        if(touch) await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        else await phone.mouse.up();
+        await delay(100);
+        assert.ok(count()>before+2);
+        const released = count();
+        await delay(250);
+        assert.equal(count(),released);
+    }
+    await keys.tap();
     await phone.locator('#new').click();
     await phone.waitForFunction(()=>document.querySelectorAll('#tabs button').length===2);
+    await phone.locator('#menu').tap();
+    phone.once('dialog',dialog=>dialog.accept('Phone test'));
+    await phone.getByRole('button',{name:'Rename tab'}).tap();
+    await phone.getByRole('button',{name:'Done',exact:true}).tap();
+    await phone.locator('#tabs').getByRole('button',{name:'Phone test',exact:true}).waitFor();
     const desktop=await browser.newPage({viewport:{width:1280,height:800}});
     await desktop.goto(`http://127.0.0.1:${port}/`);
     await desktop.locator('#tabs button').first().waitFor();
     await desktop.locator('#tabs button').first().click();
     await phone.waitForFunction(()=>document.querySelector('#tabs button').getAttribute('aria-pressed')==='true');
-    const phoneGrid = (await phone.locator('#status').textContent()).split(' · ')[0];
-    await desktop.waitForFunction(grid=>document.querySelector('#status').textContent.startsWith(grid),phoneGrid);
+    const phoneGrid = await grid();
+    await desktop.waitForFunction(grid=>document.querySelector('#grid').textContent.startsWith(grid),phoneGrid);
     await phone.setViewportSize({width:390,height:420});
     await delay(2500);
     const bounds=await phone.locator('footer').boundingBox(); assert.ok(bounds.y+bounds.height<=421);
@@ -76,7 +126,7 @@ let browser;
     await keys.tap();
     await phone.screenshot({path:'output/playwright/ttyp-phone.png'});
     assert.deepEqual(errors,[]);
-    console.log('PASS: phone key tray, compose/submit/read, create tabs, desktop mirroring, phone dimensions, reduced viewport');
+    console.log('PASS: phone menu, Ctrl modifier, arrow repeat, key tray, compose/submit/read, tabs, mirroring, reduced viewport');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
     await browser?.close();server.kill('SIGTERM');
     try{execFileSync('tmux',['-L',socket,'kill-server'],{stdio:'ignore'});}catch{}

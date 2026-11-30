@@ -4,13 +4,14 @@ import '@xterm/xterm/css/xterm.css';
 import './style/phone.scss';
 
 const root = document.createElement('main');
-root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button id="new">＋</button><button id="menu">⋯</button></nav>
+root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button id="new">＋</button><button id="menu" aria-label="Terminal menu" aria-haspopup="dialog">⋯</button></nav>
 <div id="status" role="status">Connecting…</div>
 <div id="terminal-area"><section id="screen"><div id="terminal"></div></section>
 <section id="key-tray" aria-label="Terminal keys" hidden><div id="keys"></div>
 <button id="extra" aria-controls="more" aria-expanded="false">More keys</button><div id="more" hidden></div></section></div>
 <section id="composer" hidden><label for="draft">Prompt draft</label><textarea id="draft" autocapitalize="off" spellcheck="false" placeholder="Compose or dictate a prompt…"></textarea><button id="insert">Insert into terminal</button><button id="dismiss">Hide draft</button></section>
 <footer><button id="keyboard">Keyboard</button><button id="compose">Compose</button><button id="read">Read / copy</button><button id="toggle-keys" aria-controls="key-tray" aria-expanded="false">Keys</button></footer>
+<dialog id="terminal-menu" aria-label="Terminal menu"><p id="grid"></p><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></dialog>
 <dialog id="reader"><button id="read-close">Close</button><button id="copy">Copy all</button><button id="refresh">Refresh</button><pre id="output"></pre></dialog>`;
 document.body.append(root);
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -48,10 +49,13 @@ let tabs: { id: string; name: string; active: boolean }[] = [];
 const drafts = new Map<string, string>();
 const draft = element<HTMLTextAreaElement>('draft');
 const dialog = element<HTMLDialogElement>('reader');
+const menu = element<HTMLDialogElement>('terminal-menu');
+let menuTab = '';
 let readId = '';
 let flight: { op: string; fields: Record<string, unknown> } | undefined;
 const queue: { op: string; fields: Record<string, unknown> }[] = [];
 let activity = true;
+let stopKeyRepeat: (() => void) | undefined;
 
 function layout() {
     const viewport = window.visualViewport;
@@ -112,6 +116,7 @@ function send(data: string) {
 }
 function dimensions() {
     term.resize(cols, rows);
+    element('grid').textContent = `${cols} × ${rows} · ${phone ? 'Phone' : 'Shared workspace'}`;
     if (terminal?.readyState === WebSocket.OPEN)
         terminal.send(encoder.encode(`1${JSON.stringify({ columns: cols, rows })}`));
     layout();
@@ -130,7 +135,9 @@ function connectTerminal() {
         if (bytes[0] === 48) term.write(bytes.subarray(1));
     };
     socket.onclose = () => {
-        if (terminal === socket) terminal = undefined;
+        if (terminal !== socket) return;
+        terminal = undefined;
+        resetKeys();
     };
 }
 function updateTabs() {
@@ -143,7 +150,9 @@ function updateTabs() {
         button.onclick = () => request('select', { id: tab.id });
         strip.append(button);
     }
-    active = tabs.find(tab => tab.active)?.id ?? '';
+    const selected = tabs.find(tab => tab.active)?.id ?? '';
+    if (active !== selected) resetKeys();
+    active = selected;
 }
 async function connect() {
     if (stopped) return;
@@ -170,12 +179,7 @@ async function connect() {
             updateTabs();
             dimensions();
             connectTerminal();
-            status(
-                state.error ||
-                    (tabs.length
-                        ? `${cols} × ${rows} · ${phone ? 'Phone' : 'Shared workspace'}`
-                        : 'No terminals. Tap ＋ to open a shell.')
-            );
+            status(state.error || (tabs.length ? '' : 'No terminals. Tap ＋ to open a shell.'));
             if (flight?.op === 'insert' && !state.error) {
                 const id = String(flight.fields.id);
                 if (drafts.get(id) === flight.fields.text) drafts.delete(id);
@@ -187,6 +191,7 @@ async function connect() {
             if (state.text !== undefined) element('output').textContent = state.text;
         };
         socket.onclose = () => {
+            resetKeys();
             busy = false;
             management = undefined;
             terminal?.close();
@@ -206,21 +211,85 @@ async function connect() {
 root.addEventListener('pointerdown', () => {
     activity = true;
 });
-term.onData(send);
+const ctrl = document.createElement('button');
+ctrl.textContent = 'Ctrl';
+function setCtrl(armed: boolean) {
+    ctrl.setAttribute('aria-pressed', String(armed));
+}
+function resetKeys() {
+    setCtrl(false);
+    stopKeyRepeat?.();
+}
+term.onData(data => {
+    const armed = ctrl.getAttribute('aria-pressed') === 'true';
+    const modified = armed && /^[a-z]$/i.test(data);
+    if (armed) setCtrl(false);
+    send(modified ? String.fromCharCode(data.toUpperCase().charCodeAt(0) - 64) : data);
+});
 term.onBinary(data => {
     if (terminal?.readyState === WebSocket.OPEN) terminal.send(Uint8Array.from(`0${data}`, char => char.charCodeAt(0)));
 });
+function repeatKey(button: HTMLButtonElement, press: () => void) {
+    let pointer: number | undefined;
+    let timer: number | undefined;
+    let repeated = false;
+    function stop() {
+        window.clearTimeout(timer);
+        pointer = undefined;
+        if (stopKeyRepeat === stop) stopKeyRepeat = undefined;
+    }
+    function repeat() {
+        repeated = true;
+        press();
+        timer = window.setTimeout(repeat, 90);
+    }
+    button.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        stopKeyRepeat?.();
+        stopKeyRepeat = stop;
+        pointer = event.pointerId;
+        repeated = false;
+        timer = window.setTimeout(repeat, 400);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture'] as const)
+        button.addEventListener(type, event => {
+            if (event.pointerId === pointer) stop();
+        });
+    button.addEventListener('pointermove', event => {
+        if (event.pointerId !== pointer) return;
+        const { left, right, top, bottom } = button.getBoundingClientRect();
+        if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) stop();
+    });
+    button.addEventListener('contextmenu', event => event.preventDefault());
+    button.onclick = event => {
+        if (!repeated || event.detail === 0) press();
+    };
+}
 function key(label: string, sequence: string | (() => string), parent = 'keys') {
     const button = document.createElement('button');
     button.textContent = label;
     // WebKit can dispatch mousedown from a tap even when pointerdown is canceled.
     button.addEventListener('mousedown', event => event.preventDefault());
-    button.onclick = () => send(typeof sequence === 'function' ? sequence() : sequence);
+    const press = () => {
+        setCtrl(false);
+        send(typeof sequence === 'function' ? sequence() : sequence);
+    };
+    button.onclick = press;
+    if (label === '↑' || label === '↓') repeatKey(button, press);
     element(parent).append(button);
 }
 key('Esc', '\x1b');
 key('Tab', '\t');
 key('⇧Tab', '\x1b[Z');
+element('keys').append(ctrl);
+setCtrl(false);
+ctrl.addEventListener('mousedown', event => event.preventDefault());
+ctrl.onclick = () => {
+    setCtrl(ctrl.getAttribute('aria-pressed') !== 'true');
+    term.focus();
+};
+term.textarea?.addEventListener('blur', () => setCtrl(false));
+element('terminal').addEventListener('paste', () => setCtrl(false), true);
 key('Ctrl+C', '\x03');
 for (const [label, code] of [
     ['↑', 'A'],
@@ -255,6 +324,7 @@ toggleKeys.onclick = () => {
     keyTray.hidden = !show;
     toggleKeys.setAttribute('aria-expanded', String(show));
     if (!show) {
+        resetKeys();
         showMoreKeys(false);
         keyTray.scrollTop = 0;
     }
@@ -262,12 +332,20 @@ toggleKeys.onclick = () => {
 extraKeys.onclick = () => showMoreKeys(moreKeys.hidden);
 element('new').onclick = () => request('create');
 element('menu').onclick = () => {
-    const id = active;
-    if (!id) return;
-    const name = prompt('Rename terminal (leave empty to close it):', tabs.find(tab => tab.id === id)?.name);
-    if (name === null) return;
-    if (name.trim()) request('rename', { id, name: name.trim() });
-    else if (confirm('Close this terminal and terminate its running processes?')) request('close', { id });
+    menuTab = active;
+    element<HTMLButtonElement>('rename-tab').disabled = !menuTab;
+    element<HTMLButtonElement>('close-tab').disabled = !menuTab;
+    menu.showModal();
+};
+element('menu-done').onclick = () => menu.close();
+element('rename-tab').onclick = () => {
+    const name = prompt('Rename terminal:', tabs.find(tab => tab.id === menuTab)?.name)?.trim();
+    if (name) request('rename', { id: menuTab, name });
+};
+element('close-tab').onclick = () => {
+    if (!confirm('Close this terminal and terminate its running processes?')) return;
+    request('close', { id: menuTab });
+    menu.close();
 };
 element('compose').onclick = () => {
     if (!active) return;
@@ -305,7 +383,12 @@ element('copy').onclick = async () => {
 window.visualViewport?.addEventListener('resize', layout);
 window.visualViewport?.addEventListener('scroll', layout);
 window.addEventListener('resize', layout);
+window.addEventListener('blur', resetKeys);
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) resetKeys();
+});
 window.addEventListener('pagehide', () => {
+    resetKeys();
     stopped = true;
     management?.close();
     terminal?.close();

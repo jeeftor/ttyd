@@ -47,6 +47,8 @@ changes are performed by building ttyp.
   Esc, Tab, Shift+Tab, Ctrl+C, arrows, and Enter. The tray stays open between
   presses, works with your keyboard up or down, and leaves the terminal grid
   the same size. Tap More keys for other Ctrl combinations and navigation.
+- Tap Ctrl and type one letter to send a Ctrl shortcut. Tap Ctrl again to
+  cancel. Ctrl+C is always available as its own key. Hold ↑ or ↓ to repeat.
 - Compose opens a native text editor suitable for paste and iPhone dictation.
   Insert transfers the draft to its original tab without pressing Enter. The
   application controls bracketed-paste behavior; press Enter separately to submit.
@@ -55,8 +57,9 @@ changes are performed by building ttyp.
 - Read / copy opens a snapshot of the current pane and up to 5,000 available
   scrollback lines. Refresh explicitly. This is tmux's available output, not a
   complete Devin transcript; use navigation keys for application-owned history.
-- The tab menu renames a tab; an empty name offers confirmed closure. Closing a
-  tab terminates its applications. Closing the browser only detaches.
+- The ⋯ menu shows the terminal dimensions and lets you rename or close the
+  current tab. Closing a tab terminates its applications. Closing the browser
+  only detaches.
 - A connected phone controls terminal dimensions. Desktop browsers mirror that
   grid. Phone connections stop holding sizing after their heartbeat expires.
   Without a phone, desktop clients provide dimensions.

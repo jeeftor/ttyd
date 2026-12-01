@@ -332,12 +332,21 @@ let browser;
     await phone.locator('#menu').tap();
     assert.equal(await textSize.inputValue(),'6');
     await phone.waitForFunction(before=>Number(document.querySelector('#grid').textContent.split(' × ')[0])>before,initialColumns);
+    const minimumColumns = Number((await grid()).split(' × ')[0]);
+    await phone.locator('#fit-columns').tap();
+    if (minimumColumns < 80) {
+        assert.equal(await textSize.inputValue(),'6','Use the smallest size if 80 columns cannot fit');
+    }
+    await phone.setViewportSize({width:480,height:420});
     await phone.locator('#fit-columns').tap();
     const fittedSize = Number(await textSize.inputValue());
-    await phone.waitForFunction(()=>Number(document.querySelector('#grid').textContent.split(' × ')[0])>=80);
+    await management.waitForEvent('framereceived',{predicate:isState});
+    await management.waitForEvent('framereceived',{predicate:isState});
+    assert.ok(Number((await grid()).split(' × ')[0])>=80,`480px wide: selected ${fittedSize}px, grid ${await grid()}`);
     await larger.tap();
     assert.equal(Number(await textSize.inputValue()),fittedSize+2);
     await phone.waitForFunction(()=>Number(document.querySelector('#grid').textContent.split(' × ')[0])<80);
+    await phone.setViewportSize({width:320,height:420});
     await textSize.selectOption('18');
     await larger.tap();
     assert.equal(await larger.isDisabled(),true);

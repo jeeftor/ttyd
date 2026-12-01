@@ -21,6 +21,7 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <button id="enter-focus">Focus mode</button>
 <label class="setting"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
 <div class="setting"><label for="text-size">Text size</label><div class="size-controls"><button id="smaller" aria-label="Decrease text size">−</button><select id="text-size"><option value="6">6 px</option><option value="8">8 px</option><option value="10">10 px</option><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select><button id="larger" aria-label="Increase text size">+</button></div></div>
+<button id="fit-columns">Fit 80 columns</button>
 <div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
 <dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy" disabled>Copy all</button><button id="refresh">Refresh</button><button id="find" aria-label="Find in history" aria-expanded="false" aria-controls="find-bar"><span class="find-icon" aria-hidden="true"></span></button></div>
 <section id="find-bar" aria-label="Find in history" hidden><div><input id="find-query" type="search" aria-label="Search history" placeholder="Find in history" autocapitalize="off" spellcheck="false"><button id="find-prev" aria-label="Previous match">↑</button><button id="find-next" aria-label="Next match">↓</button></div><span id="find-result" role="status"></span><button id="find-earlier" hidden>Search earlier</button></section>
@@ -95,6 +96,16 @@ const menu = element<HTMLDialogElement>('terminal-menu');
 const serverVersion = element('server-version');
 let menuTab = '';
 let readId = '';
+interface ReadingPlace {
+    generation: number;
+    text?: string;
+    pending: boolean;
+    earlier: boolean;
+    partial: boolean;
+    top: number;
+    anchor?: { offset: number; inset: number };
+}
+const readingPlaces = new Map<string, ReadingPlace>();
 let readerGeneration = 0;
 const earlier = element<HTMLButtonElement>('earlier');
 const refresh = element<HTMLButtonElement>('refresh');
@@ -266,6 +277,9 @@ async function connect() {
             const version = state.version ? `ttyp ${state.version}` : '';
             if (serverVersion.textContent !== version) serverVersion.textContent = version;
             tabs = state.tabs;
+            for (const id of readingPlaces.keys()) {
+                if (!tabs.some(tab => tab.id === id)) readingPlaces.delete(id);
+            }
             cols = state.cols;
             rows = state.rows;
             updateTabs();
@@ -284,12 +298,26 @@ async function connect() {
                 if (drafts.get(id) === flight.fields.text) drafts.delete(id);
                 if (draftId === id && draft.value === flight.fields.text) draft.value = '';
             }
-            if (
-                dialog.open &&
+            const place = flight && readingPlaces.get(String(flight.fields.id));
+            const historyReply =
+                place &&
                 flight &&
                 ['capture', 'earlier'].includes(flight.op) &&
-                flight.fields.generation === readerGeneration
-            ) {
+                flight.fields.generation === place.generation;
+            if (historyReply && place && flight) {
+                place.pending = false;
+                if (state.text !== undefined) {
+                    if (flight.op === 'earlier') {
+                        place.text = state.text + (place.text ?? '');
+                        if (place.anchor) place.anchor.offset += state.text.length;
+                    } else {
+                        place.text = state.text;
+                        place.anchor = undefined;
+                    }
+                    place.partial = place.earlier = Boolean(state.earlier);
+                } else if (flight.op === 'earlier') place.earlier = false;
+            }
+            if (historyReply && flight && dialog.open && flight.fields.id === readId) {
                 earlier.disabled = refresh.disabled = false;
                 if (state.text !== undefined) {
                     const previousHeight = historyScroll.scrollHeight;
@@ -341,6 +369,10 @@ async function connect() {
             terminal?.close();
             terminal = undefined;
             terminalReady = false;
+            for (const bookmark of readingPlaces.values()) {
+                bookmark.pending = false;
+                bookmark.earlier = false;
+            }
             if (!earlier.hidden) copyStatus.textContent = 'Tap Refresh to load more history after reconnecting.';
             earlier.hidden = true;
             stopOlderSearch();
@@ -522,6 +554,18 @@ updateSizeButtons();
 textSize.onchange = applyTextSize;
 smaller.onclick = () => selectSize(textSize.selectedIndex - 1);
 larger.onclick = () => selectSize(textSize.selectedIndex + 1);
+element('fit-columns').onclick = () => {
+    // Measure each supported size with the same viewport and renderer used to fit tmux.
+    for (let index = textSize.length - 1; index >= 0; index--) {
+        term.options.fontSize = Number(textSize.options[index].value);
+        layout();
+        if (wantedCols >= 80 || index === 0) {
+            textSize.selectedIndex = index;
+            applyTextSize();
+            break;
+        }
+    }
+};
 element('new').onclick = () => request('create');
 element('menu').onclick = () => {
     menuTab = active;
@@ -684,7 +728,10 @@ searchEarlier.onclick = () => {
     loadSearchPage();
 };
 function captureHistory(older = false) {
-    if (request(older ? 'earlier' : 'capture', { id: readId, paged: 1, generation: readerGeneration })) {
+    const place = readingPlaces.get(readId);
+    if (!place) return;
+    if (request(older ? 'earlier' : 'capture', { id: readId, paged: 1, generation: place.generation })) {
+        place.pending = true;
         earlier.disabled = refresh.disabled = true;
     } else {
         copyStatus.textContent = 'Could not load history. Tap Refresh to try again.';
@@ -693,28 +740,54 @@ function captureHistory(older = false) {
 function showHistory(offset?: number) {
     if (!active || dialog.open) return;
     closeFind();
-    readerGeneration++;
     readId = active;
-    earlier.hidden = true;
-    refresh.disabled = false;
-    copy.textContent = 'Copy all';
+    const saved = offset === undefined ? readingPlaces.get(readId) : undefined;
+    const place = saved ?? { generation: ++readerGeneration, earlier: false, partial: false, top: 0, pending: false };
+    readingPlaces.set(readId, place);
+    earlier.hidden = !place.earlier;
+    refresh.disabled = earlier.disabled = place.pending;
+    copy.textContent = place.partial ? 'Copy loaded' : 'Copy all';
     historyOffset = offset;
-    copy.disabled = true;
-    copyStatus.textContent = '';
-    output.textContent = 'Loading…';
+    copy.disabled = place.text === undefined;
+    copyStatus.textContent = place.partial && !place.earlier ? 'Tap Refresh to load more history.' : '';
+    output.textContent = place.text ?? 'Loading…';
     dialog.showModal();
-    historyScroll.scrollTop = 0;
-    captureHistory();
+    historyScroll.scrollTop = place.top;
+    const node = output.firstChild;
+    if (place.anchor && node instanceof Text && place.anchor.offset < node.length) {
+        const range = document.createRange();
+        range.setStart(node, place.anchor.offset);
+        range.setEnd(node, place.anchor.offset + 1);
+        historyScroll.scrollTop +=
+            range.getBoundingClientRect().top - historyScroll.getBoundingClientRect().top - place.anchor.inset;
+    }
+    if (place.text === undefined && !place.pending) captureHistory();
+}
+function rememberReadingPlace() {
+    const place = readingPlaces.get(readId);
+    if (!place || copy.disabled) return;
+    place.top = historyScroll.scrollTop;
+    place.anchor = undefined;
+    const character = firstVisibleCharacter();
+    if (character) {
+        const prefix = document.createRange();
+        prefix.selectNodeContents(output);
+        prefix.setEnd(character.startContainer, character.startOffset);
+        place.anchor = {
+            offset: prefix.toString().length,
+            inset: character.getBoundingClientRect().top - historyScroll.getBoundingClientRect().top,
+        };
+    }
 }
 element('read').onclick = () => showHistory();
+dialog.addEventListener('cancel', rememberReadingPlace);
 dialog.addEventListener('close', () => {
     if (!dialog.open) closeFind();
-    if (!dialog.open && (!earlier.hidden || refresh.disabled) && management?.readyState === WebSocket.OPEN)
-        request('discard-history');
 });
 refresh.onclick = () => captureHistory();
 earlier.onclick = () => captureHistory(true);
 element('read-close').onclick = () => {
+    rememberReadingPlace();
     dialog.close();
     term.scrollToBottom();
 };

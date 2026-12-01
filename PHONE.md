@@ -66,7 +66,9 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   terminal to reconnect with your draft still open.
 - Swipe down on the live terminal to open history near the latest output.
   Swipe up or down to read, and tap **Jump to live** to return to the terminal.
-  **Read / copy** also opens the current pane and up to 5,000 available tmux
+  **Read / copy** resumes the tab’s snapshot at the line you left. Swiping down
+  captures fresh output. Reloading clears reading places. Each snapshot includes
+  the current pane and up to 5,000 available tmux
   scrollback lines. New panes start with a 5,000-line history limit. Existing
   panes retain the limit they were created with. Tap **Refresh** to update the
   snapshot. For long captures the reader opens the newest portion first.
@@ -82,6 +84,8 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   including its build commit when available. You can also rename or close the
   current tab. Turn on **Compact controls** there to use smaller tabs, toolbar
   buttons, and shortcut keys. Under **Text size**, tap **−** or **+**, or choose a size directly.
+  **Fit 80 columns** chooses the largest available text size that fits at least
+  80 columns at the current width, or 6 px if none fits.
   Pinching the live terminal also adjusts its text size and refits the grid.
   The reader starts at the terminal size. Pinch in **Read / copy** to set a
   separate reading size and keep your place. **Jump to live** returns to your

@@ -16,12 +16,16 @@
 extern char** environ;
 char *phone_socket = "ttyp", *phone_session = "phone";
 static uv_mutex_t commands;
+typedef struct history_file {
+  char id[32];
+  FILE* file;
+  struct history_file* next;
+} history_file;
 typedef struct peer {
   struct pss_tty* pss;
   struct peer* next;
   bool busy, phone;
-  FILE* history;
-  char history_id[32];
+  history_file* histories;
   uint64_t seen, used;
   int cols, rows;
   char* reply;
@@ -165,32 +169,49 @@ static bool belongs(json_object* ids, const char* id) {
     if (!strcmp(id, json_object_get_string(json_object_array_get_idx(ids, i)))) return true;
   return false;
 }
-static void close_history(peer* p) {
-  if (p->history) fclose(p->history);
-  p->history = NULL;
+static void remove_history(history_file** link) {
+  history_file* item = *link;
+  *link = item->next;
+  fclose(item->file);
+  free(item);
+}
+
+static void close_histories(peer* p) {
+  while (p->histories) remove_history(&p->histories);
 }
 
 static int history_page(peer* p, const char* id, bool earlier, json_object* reply, char** out) {
+  history_file** link = &p->histories;
+  while (*link && strcmp((*link)->id, id)) link = &(*link)->next;
   if (!earlier) {
-    close_history(p);
-    p->history = tmpfile();
-    if (!p->history || fcntl(fileno(p->history), F_SETFD, FD_CLOEXEC) < 0) goto failed;
-    snprintf(p->history_id, sizeof(p->history_id), "%s", id);
+    if (*link) remove_history(link);
+    history_file* item = calloc(1, sizeof(*item));
+    if (!item) goto failed;
+    item->file = tmpfile();
+    if (!item->file) {
+      free(item);
+      goto failed;
+    }
+    snprintf(item->id, sizeof(item->id), "%s", id);
+    item->next = *link;
+    *link = item;
+    if (fcntl(fileno(item->file), F_SETFD, FD_CLOEXEC) < 0) goto failed;
     int result = run((char*[]){"capture-pane", "-p", "-J", "-t", (char*)id, "-S", "-5000", NULL},
-                     out, NULL, p->history);
+                     out, NULL, item->file);
     if (result) {
-      close_history(p);
+      remove_history(link);
       return result;
     }
-    if (fseek(p->history, 0, SEEK_END)) goto failed;
+    if (fseek(item->file, 0, SEEK_END)) goto failed;
   }
-  if (!p->history || strcmp(id, p->history_id)) goto failed;
-  long end = ftell(p->history);
+  if (!*link) goto failed;
+  FILE* file = (*link)->file;
+  long end = ftell(file);
   if (end < 0) goto failed;
   char page[65536];
   size_t count = end < (long)sizeof(page) ? (size_t)end : sizeof(page);
   long start = end - (long)count;
-  if (fseek(p->history, start, SEEK_SET) || fread(page, 1, count, p->history) != count) goto failed;
+  if (fseek(file, start, SEEK_SET) || fread(page, 1, count, file) != count) goto failed;
   size_t skip = 0;
   if (start) {
     // Prefer whole lines, but still make progress through a single very long line.
@@ -199,14 +220,14 @@ static int history_page(peer* p, const char* id, bool earlier, json_object* repl
     else while (skip < count && ((unsigned char)page[skip] & 0xc0) == 0x80) skip++;
   }
   long remaining = start + (long)skip;
-  if (fseek(p->history, remaining, SEEK_SET)) goto failed;
+  if (fseek(file, remaining, SEEK_SET)) goto failed;
   json_object_object_add(reply, "text", json_object_new_string_len(page + skip, (int)(count - skip)));
   json_object_object_add(reply, "earlier", json_object_new_boolean(remaining > 0));
-  if (!remaining) close_history(p);
+  if (!remaining) remove_history(link);
   return 0;
 
 failed:
-  close_history(p);
+  if (*link && !strcmp((*link)->id, id)) remove_history(link);
   free(*out);
   *out = strdup("History unavailable. Tap Refresh to capture it again.");
   return -1;
@@ -225,7 +246,7 @@ static void execute(uv_work_t* work) {
     else
       result = new_session(&out);
   } else if (!strcmp(op, "discard-history")) {
-    close_history(j->client);
+    close_histories(j->client);
   } else if (strcmp(op, "state")) {
     if (!belongs(ids, id)) {
       result = -1;
@@ -262,6 +283,11 @@ static void execute(uv_work_t* work) {
   free(out);
   json_object_put(ids);
   ids = windows();
+  history_file** link = &j->client->histories;
+  while (*link) {
+    if (belongs(ids, (*link)->id)) link = &(*link)->next;
+    else remove_history(link);
+  }
   json_object* tabs = json_object_new_array();
   char cols[16], rows[16];
   snprintf(cols, sizeof(cols), "%d", j->cols);
@@ -314,7 +340,7 @@ static void finished(uv_work_t* work, int status) {
     lws_callback_on_writable(p->pss->wsi);
   } else {
     free(j->reply);
-    close_history(p);
+    close_histories(p);
     free(p);
   }
   json_object_put(j->request);
@@ -339,7 +365,7 @@ void phone_close(struct pss_tty* pss) {
   free(p->reply);
   p->reply = NULL;
   if (!p->busy) {
-    close_history(p);
+    close_histories(p);
     free(p);
   }
   pss->phone = NULL;

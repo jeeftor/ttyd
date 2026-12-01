@@ -84,6 +84,7 @@ footer button {
   color: var(--muted);
   font-size: 11px;
   line-height: 1.2;
+  white-space: nowrap;
 }
 footer button span { height: 17px; font-size: 18px; line-height: 17px; color: var(--text); }
 footer button[aria-expanded='true'] span { color: inherit; }

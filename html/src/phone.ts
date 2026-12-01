@@ -16,8 +16,10 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <button id="read"><span aria-hidden="true">▤</span>Read / copy</button>
 <button id="toggle-keys" aria-controls="key-tray" aria-expanded="false"><span class="key-icon" aria-hidden="true">•••</span>Keys</button>
 </footer>
-<dialog id="terminal-menu" aria-label="Terminal menu"><p id="grid"></p><div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
-<dialog id="reader" aria-label="Terminal output"><div class="actions"><button id="read-close">Close</button><button id="copy">Copy all</button><button id="refresh">Refresh</button></div><pre id="output"></pre></dialog>`;
+<dialog id="terminal-menu" aria-label="Terminal menu"><p id="grid"></p>
+<label id="compact-option"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
+<div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
+<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy">Copy all</button><button id="refresh">Refresh</button></div><pre id="output"></pre></dialog>`;
 document.body.append(root);
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = (text: string) => {
@@ -54,9 +56,13 @@ let tabs: { id: string; name: string; active: boolean }[] = [];
 const drafts = new Map<string, string>();
 const draft = element<HTMLTextAreaElement>('draft');
 const dialog = element<HTMLDialogElement>('reader');
+const output = element('output');
 const menu = element<HTMLDialogElement>('terminal-menu');
+const compactControls = element<HTMLInputElement>('compact-controls');
+const compactPreference = 'ttyp.compact-controls';
 let menuTab = '';
 let readId = '';
+let historyOffset: number | undefined;
 let flight: { op: string; fields: Record<string, unknown> } | undefined;
 const queue: { op: string; fields: Record<string, unknown> }[] = [];
 let activity = true;
@@ -188,10 +194,20 @@ async function connect() {
                 if (drafts.get(id) === flight.fields.text) drafts.delete(id);
                 if (draftId === id && draft.value === flight.fields.text) draft.value = '';
             }
+            if (dialog.open && flight?.op === 'capture' && flight.fields.id === readId) {
+                if (state.text !== undefined) {
+                    output.textContent = state.text;
+                    if (historyOffset !== undefined) {
+                        dialog.scrollTop = dialog.scrollHeight - dialog.clientHeight - historyOffset;
+                        historyOffset = undefined;
+                    }
+                } else if (output.textContent === 'Loading…') {
+                    output.textContent = state.error ?? 'Could not load history. Tap Refresh to try again.';
+                }
+            }
             flight = undefined;
             const next = queue.shift();
             if (next) request(next.op, next.fields);
-            if (state.text !== undefined) element('output').textContent = state.text;
         };
         socket.onclose = () => {
             resetKeys();
@@ -337,6 +353,21 @@ toggleKeys.onclick = () => {
     }
 };
 extraKeys.onclick = () => showMoreKeys(moreKeys.hidden);
+try {
+    compactControls.checked = localStorage.getItem(compactPreference) === 'true';
+} catch {
+    // The layout can still be changed when storage is unavailable.
+}
+root.classList.toggle('compact-controls', compactControls.checked);
+compactControls.onchange = () => {
+    root.classList.toggle('compact-controls', compactControls.checked);
+    layout();
+    try {
+        localStorage.setItem(compactPreference, String(compactControls.checked));
+    } catch {
+        // The choice remains active for this page.
+    }
+};
 element('new').onclick = () => request('create');
 element('menu').onclick = () => {
     menuTab = active;
@@ -370,18 +401,60 @@ element('dismiss').onclick = () => {
 element('insert').onclick = () => {
     if (draft.value) request('insert', { id: draftId, text: draft.value });
 };
-element('read').onclick = () => {
-    if (!active) return;
+function captureHistory() {
+    if (!request('capture', { id: readId }) && output.textContent === 'Loading…')
+        output.textContent = 'Could not load history. Tap Refresh to try again.';
+}
+function showHistory(offset?: number) {
+    if (!active || dialog.open) return;
     readId = active;
-    element('output').textContent = 'Loading…';
+    historyOffset = offset;
+    output.textContent = 'Loading…';
     dialog.showModal();
-    request('capture', { id: readId });
+    dialog.scrollTop = 0;
+    captureHistory();
+}
+element('read').onclick = () => showHistory();
+element('refresh').onclick = captureHistory;
+element('read-close').onclick = () => {
+    dialog.close();
+    term.scrollToBottom();
 };
-element('refresh').onclick = () => request('capture', { id: readId });
-element('read-close').onclick = () => dialog.close();
+const terminalScreen = element('screen');
+let touchStart: { x: number; y: number } | undefined;
+terminalScreen.addEventListener(
+    'touchstart',
+    event => {
+        const touch = event.touches[0];
+        touchStart =
+            event.touches.length === 1 && terminalScreen.scrollTop === 0
+                ? { x: touch.clientX, y: touch.clientY }
+                : undefined;
+    },
+    { capture: true, passive: true }
+);
+terminalScreen.addEventListener(
+    'touchcancel',
+    () => {
+        touchStart = undefined;
+    },
+    { capture: true, passive: true }
+);
+terminalScreen.addEventListener(
+    'touchend',
+    event => {
+        const start = touchStart;
+        touchStart = undefined;
+        if (!start || event.touches.length || term.hasSelection()) return;
+        const touch = event.changedTouches[0];
+        const offset = touch.clientY - start.y;
+        if (offset >= 48 && offset > Math.abs(touch.clientX - start.x)) showHistory(offset);
+    },
+    { capture: true, passive: true }
+);
 element('copy').onclick = async () => {
     try {
-        await navigator.clipboard.writeText(element('output').textContent ?? '');
+        await navigator.clipboard.writeText(output.textContent ?? '');
         status('Copied.');
     } catch {
         status('Select text in the reader and use the browser Copy command.');

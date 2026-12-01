@@ -64,7 +64,7 @@ nav {
 #status:empty { padding: 0; }
 
 #terminal-area { flex: 1; min-height: 50px; position: relative; }
-#screen { height: 100%; overflow: auto; background: var(--terminal); }
+#screen { height: 100%; overflow: auto; overscroll-behavior-y: contain; background: var(--terminal); }
 
 footer {
   display: grid;
@@ -153,7 +153,7 @@ footer button .key-icon {
   font: 16px system-ui, sans-serif;
 }
 #draft:focus-visible { outline: 1px solid var(--accent); }
-#insert, #copy, #menu-done { color: var(--accent); background: var(--selected); }
+#insert, #read-close, #menu-done { color: var(--accent); background: var(--selected); }
 #close-tab { color: #ffb7b7; }
 
 dialog {
@@ -168,6 +168,18 @@ dialog {
 dialog::backdrop { background: #05080bb3; }
 dialog .actions { position: sticky; top: -12px; padding: 4px 0; background: var(--surface); }
 #grid { margin: 4px 0 10px; color: var(--muted); font-size: 13px; }
+#compact-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  margin-bottom: 6px;
+  padding: 4px 10px;
+  border-radius: 11px;
+  background: var(--key);
+  font-size: 14px;
+}
+#compact-controls { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px monospace; user-select: text; -webkit-user-select: text; }
 
 @media (max-width: 600px), (pointer: coarse) {
@@ -176,6 +188,13 @@ pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14p
   footer { padding-block: 0; }
   #keys button, #extra, #more button { min-height: 40px; }
 }
+
+.compact-controls nav { padding-block: 1px; }
+.compact-controls nav button { min-height: 32px; }
+.compact-controls #tabs button { padding-inline: 9px; font-size: 13px; }
+.compact-controls footer { padding-block: 0; }
+.compact-controls footer button { min-height: 40px; padding-block: 2px; }
+.compact-controls #keys button, .compact-controls #extra, .compact-controls #more button { min-height: 36px; }
 
 @media (max-width: 600px) {
   dialog {

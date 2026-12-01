@@ -123,7 +123,7 @@ install(FILES man/ttyd.1 DESTINATION "${CMAKE_INSTALL_MANDIR}/man1" COMPONENT do
 if(UNIX)
     option(BUILD_TTYP "Build the phone workspace server" OFF)
     if(BUILD_TTYP)
-        set(TTYP_VERSION "0.2.3")
+        set(TTYP_VERSION "0.3.0")
         if(NOT "${GIT_COMMIT}" STREQUAL "")
             set(TTYP_VERSION "${TTYP_VERSION}+${GIT_COMMIT}")
         endif()

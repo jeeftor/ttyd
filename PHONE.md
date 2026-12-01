@@ -58,12 +58,15 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   application controls bracketed-paste behavior; press Enter separately to submit.
 - Drafts are kept per window in browser memory while the page is open. Reloading
   discards drafts. A network reconnect does not replay your input.
-- Read / copy opens a snapshot of the current pane and up to 5,000 available
-  scrollback lines. Refresh explicitly. This is tmux's available output, not a
-  complete Devin transcript; use navigation keys for application-owned history.
+- Swipe down on the live terminal to open history near the latest output.
+  Swipe up or down to read, and tap **Jump to live** to return to the terminal.
+  **Read / copy** also opens the current pane and up to 5,000 available tmux
+  scrollback lines. Tap **Refresh** to update the snapshot. Use the application's
+  navigation keys for history that it keeps inside its own interface.
 - The ⋯ menu shows the terminal dimensions and lets you rename or close the
-  current tab. Closing a tab terminates its applications. Closing the browser
-  only detaches.
+  current tab. Turn on **Compact controls** there to use smaller tabs, toolbar
+  buttons, and shortcut keys. Your browser remembers the choice. Closing a tab
+  terminates its applications. Closing the browser only detaches.
 - A connected phone controls terminal dimensions. Desktop browsers mirror that
   grid. Phone connections stop holding sizing after their heartbeat expires.
   Without a phone, desktop clients provide dimensions. Heartbeats with the

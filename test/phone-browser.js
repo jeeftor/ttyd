@@ -123,6 +123,50 @@ let browser;
         assert.equal(count(),released);
     }
     await keys.tap();
+    await phone.locator('#keyboard').tap();
+    await phone.keyboard.type('for i in $(seq 1 120); do echo HISTORY-$i; done');
+    await phone.keyboard.press('Enter');
+    await phone.waitForFunction(()=>document.querySelector('.xterm-rows').textContent.includes('HISTORY-120'));
+    const swipe = async (target,dx,dy) => {
+        const bounds = await target.boundingBox();
+        const x = bounds.x+bounds.width/2, y = bounds.y+bounds.height/2;
+        if(touch) {
+            await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+            for(let step=1;step<=10;step++)
+                await touch.send('Input.dispatchTouchEvent',{
+                    type:'touchMove',touchPoints:[{x:x+dx*step/10,y:y+dy*step/10}]
+                });
+            await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        } else {
+            await target.evaluate((element,{x,y,dx,dy})=>{
+                const start = new Event('touchstart',{bubbles:true});
+                element.dispatchEvent(Object.assign(start,{touches:[{clientX:x,clientY:y}]}));
+                const end = new Event('touchend',{bubbles:true});
+                element.dispatchEvent(Object.assign(end,{touches:[],changedTouches:[{clientX:x+dx,clientY:y+dy}]}));
+            },{x,y,dx,dy});
+        }
+    };
+    const live = phone.locator('#screen');
+    const history = phone.getByRole('dialog',{name:'Terminal history'});
+    await swipe(live,100,12);
+    assert.equal(await history.isVisible(),false);
+    await swipe(live,0,180);
+    await history.waitFor({timeout:5000});
+    await phone.waitForFunction(()=>document.querySelector('#output').textContent.includes('HISTORY-1\n'));
+    const offset = await history.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop);
+    assert.ok(Math.abs(offset-180)<=2);
+    if(touch) {
+        const oldScroll = await history.evaluate(el=>el.scrollTop);
+        await swipe(history,0,160);
+        await phone.waitForFunction(oldScroll=>document.querySelector('#reader').scrollTop<oldScroll,oldScroll);
+        await delay(200);
+        const older = await history.evaluate(el=>el.scrollTop);
+        await swipe(history,0,-160);
+        await phone.waitForFunction(older=>document.querySelector('#reader').scrollTop>older,older);
+    }
+    await phone.getByRole('button',{name:'Jump to live',exact:true}).tap();
+    assert.equal(await history.isVisible(),false);
+    await phone.waitForFunction(()=>document.querySelector('.xterm-rows').textContent.includes('HISTORY-120'));
     await phone.locator('#new').click();
     await phone.waitForFunction(()=>document.querySelectorAll('#tabs button').length===2);
     await phone.locator('#menu').tap();
@@ -166,9 +210,26 @@ let browser;
     await phone.locator('#menu').tap();
     const menuBounds = await phone.getByRole('dialog',{name:'Terminal menu'}).boundingBox();
     assert.ok(Math.abs(menuBounds.y+menuBounds.height-420)<=1);
+    const roomyHeight = (await live.boundingBox()).height;
+    const compact = phone.getByRole('checkbox',{name:'Compact controls'});
+    assert.equal(await compact.isChecked(),false);
+    await compact.check();
     await phone.getByRole('button',{name:'Done',exact:true}).tap();
+    assert.equal((await live.boundingBox()).height-roomyHeight,10);
+    assert.equal((await phone.locator('#tabs button').first().boundingBox()).height,32);
+    assert.equal((await keys.boundingBox()).height,40);
+    await keys.tap();
+    assert.equal((await phone.getByRole('button',{name:'Esc',exact:true}).boundingBox()).height,36);
+    await phone.reload();
+    await phone.locator('#tabs button').first().waitFor();
+    assert.equal((await keys.boundingBox()).height,40);
+    await phone.locator('#menu').tap();
+    assert.equal(await compact.isChecked(),true);
+    await compact.uncheck();
+    await phone.getByRole('button',{name:'Done',exact:true}).tap();
+    assert.equal((await keys.boundingBox()).height,44);
     assert.deepEqual(errors,[]);
-    console.log('PASS: phone menu, Ctrl modifier, arrow repeat, key tray, compose/submit/read, tabs, mirroring, reduced viewport');
+    console.log('PASS: compact controls, swipe history, phone menu, Ctrl modifier, arrow repeat, key tray, compose/submit/read, tabs, mirroring, reduced viewport');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
     await browser?.close();server.kill('SIGTERM');
     try{execFileSync('tmux',['-L',socket,'kill-server'],{stdio:'ignore'});}catch{}

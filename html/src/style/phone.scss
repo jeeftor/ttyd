@@ -184,7 +184,7 @@ dialog .actions { position: sticky; top: -12px; padding: 4px 0; background: var(
 #reader .actions { position: static; flex-shrink: 0; }
 #insert { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #history-scroll { overflow-anchor: none; touch-action: pan-x pan-y; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-#grid { margin: 4px 0 10px; color: var(--muted); font-size: 13px; }
+.terminal-info { display: flex; gap: 4px 12px; flex-wrap: wrap; justify-content: space-between; margin: 4px 0 10px; color: var(--muted); font-size: 13px; }
 .setting {
   display: flex;
   align-items: center;

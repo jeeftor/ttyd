@@ -78,7 +78,8 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   the arrows to move between matches. Search ignores case and treats punctuation
   literally. If there is no match in loaded text, tap **Search earlier** to load
   older pages until a match appears or you reach the beginning.
-- The ⋯ menu shows the terminal dimensions and lets you rename or close the
+- The ⋯ menu shows the terminal dimensions and the connected server’s version,
+  including its build commit when available. You can also rename or close the
   current tab. Turn on **Compact controls** there to use smaller tabs, toolbar
   buttons, and shortcut keys. Under **Text size**, tap **−** or **+**, or choose a size directly.
   On the live terminal or in history, spread two fingers for larger text or pinch them together

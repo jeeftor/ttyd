@@ -5,7 +5,8 @@ const {setTimeout: delay} = require('node:timers/promises');
 const fs = require('node:fs/promises');
 const socket = `ttyp-browser-${process.pid}`;
 const port = 17864;
-const server = spawn(process.env.TTYP_BINARY || './build-phone/ttyp', ['-i','127.0.0.1','-p',String(port),'--tmux-socket',socket],{stdio:'ignore'});
+const binary = process.env.TTYP_BINARY || './build-phone/ttyp';
+const server = spawn(binary, ['-i','127.0.0.1','-p',String(port),'--tmux-socket',socket],{stdio:'ignore'});
 let browser;
 (async()=>{
     for(let i=0;i<100;i++) {try {if((await fetch(`http://127.0.0.1:${port}/token`)).ok)break;}catch{} await delay(100);}
@@ -90,6 +91,8 @@ let browser;
         await phone.waitForFunction(()=>visualViewport.scale===1);
     }
     await phone.locator('#menu').tap();
+    const version = execFileSync(binary,['--version'],{encoding:'utf8'}).trim().replace('ttyp version ','ttyp ');
+    assert.equal(await phone.locator('#server-version').innerText(),version);
     assert.match(await phone.locator('#grid').innerText(),/^\d+ × \d+ · (Phone|Shared workspace)$/);
     await phone.getByRole('button',{name:'Done',exact:true}).tap();
     const screen = await phone.locator('#screen').boundingBox();

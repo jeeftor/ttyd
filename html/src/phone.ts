@@ -17,7 +17,7 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <button id="read"><span aria-hidden="true">▤</span>Read / copy</button>
 <button id="toggle-keys" aria-controls="key-tray" aria-expanded="false"><span class="key-icon" aria-hidden="true">•••</span>Keys</button>
 </footer>
-<dialog id="terminal-menu" aria-label="Terminal menu"><p id="grid"></p>
+<dialog id="terminal-menu" aria-label="Terminal menu"><div class="terminal-info"><span id="grid"></span><span id="server-version"></span></div>
 <button id="enter-focus">Focus mode</button>
 <label class="setting"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
 <div class="setting"><label for="text-size">Text size</label><div class="size-controls"><button id="smaller" aria-label="Decrease text size">−</button><select id="text-size"><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select><button id="larger" aria-label="Increase text size">+</button></div></div>
@@ -86,6 +86,7 @@ const dialog = element<HTMLDialogElement>('reader');
 const historyScroll = element('history-scroll');
 const output = element('output');
 const menu = element<HTMLDialogElement>('terminal-menu');
+const serverVersion = element('server-version');
 let menuTab = '';
 let readId = '';
 let readerGeneration = 0;
@@ -256,6 +257,8 @@ async function connect() {
             const state = JSON.parse(typeof event.data === 'string' ? event.data : decoder.decode(event.data));
             busy = false;
             lastResponse = Date.now();
+            const version = state.version ? `ttyp ${state.version}` : '';
+            if (serverVersion.textContent !== version) serverVersion.textContent = version;
             tabs = state.tabs;
             cols = state.cols;
             rows = state.rows;
@@ -328,6 +331,7 @@ async function connect() {
             resetKeys();
             busy = false;
             management = undefined;
+            serverVersion.textContent = '';
             terminal?.close();
             terminal = undefined;
             terminalReady = false;

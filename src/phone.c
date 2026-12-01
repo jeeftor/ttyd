@@ -296,6 +296,7 @@ static void execute(uv_work_t* work) {
   }
   json_object_put(ids);
   json_object_object_add(reply, "tabs", tabs);
+  json_object_object_add(reply, "version", json_object_new_string(TTYD_VERSION));
   json_object_object_add(reply, "cols", json_object_new_int(j->cols));
   json_object_object_add(reply, "rows", json_object_new_int(j->rows));
   j->reply = strdup(json_object_to_json_string(reply));

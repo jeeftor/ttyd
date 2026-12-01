@@ -166,13 +166,27 @@ let browser;
     const offset = await historyScroll.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop);
     assert.ok(Math.abs(offset-180)<=2);
     if(touch) {
+        const settleScroll = () => historyScroll.evaluate(element=>new Promise(resolve=>{
+            let timer;
+            const finish = () => {
+                element.removeEventListener('scroll',wait);
+                resolve();
+            };
+            const wait = () => {
+                clearTimeout(timer);
+                timer = setTimeout(finish,250);
+            };
+            element.addEventListener('scroll',wait);
+            wait();
+        }));
         const oldScroll = await historyScroll.evaluate(el=>el.scrollTop);
         await swipe(historyScroll,0,160);
         await phone.waitForFunction(oldScroll=>document.querySelector('#history-scroll').scrollTop<oldScroll,oldScroll);
-        await delay(200);
+        await settleScroll();
         const older = await historyScroll.evaluate(el=>el.scrollTop);
         await swipe(historyScroll,0,-160);
         await phone.waitForFunction(older=>document.querySelector('#history-scroll').scrollTop>older,older);
+        await settleScroll();
     }
     await phone.getByRole('button',{name:'Jump to live',exact:true}).tap();
     await history.waitFor({state:'hidden',timeout:5000});

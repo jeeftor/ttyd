@@ -65,8 +65,9 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   navigation keys for history that it keeps inside its own interface.
 - The ⋯ menu shows the terminal dimensions and lets you rename or close the
   current tab. Turn on **Compact controls** there to use smaller tabs, toolbar
-  buttons, and shortcut keys. Your browser remembers the choice. Closing a tab
-  terminates its applications. Closing the browser only detaches.
+  buttons, and shortcut keys. Use **Text size** to resize terminal and history
+  text. Your browser remembers both choices. Closing a tab terminates its
+  applications. Closing the browser only detaches.
 - A connected phone controls terminal dimensions. Desktop browsers mirror that
   grid. Phone connections stop holding sizing after their heartbeat expires.
   Without a phone, desktop clients provide dimensions. Heartbeats with the

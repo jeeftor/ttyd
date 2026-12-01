@@ -168,7 +168,7 @@ dialog {
 dialog::backdrop { background: #05080bb3; }
 dialog .actions { position: sticky; top: -12px; padding: 4px 0; background: var(--surface); }
 #grid { margin: 4px 0 10px; color: var(--muted); font-size: 13px; }
-#compact-option {
+.setting {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -180,7 +180,8 @@ dialog .actions { position: sticky; top: -12px; padding: 4px 0; background: var(
   font-size: 14px;
 }
 #compact-controls { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
-pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px monospace; user-select: text; -webkit-user-select: text; }
+#text-size { min-height: 36px; padding-inline: 8px; font: inherit; }
+pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--terminal-font-size) monospace; user-select: text; -webkit-user-select: text; }
 
 @media (max-width: 600px), (pointer: coarse) {
   nav { padding-block: 1px; }

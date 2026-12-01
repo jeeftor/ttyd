@@ -17,16 +17,31 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <button id="toggle-keys" aria-controls="key-tray" aria-expanded="false"><span class="key-icon" aria-hidden="true">•••</span>Keys</button>
 </footer>
 <dialog id="terminal-menu" aria-label="Terminal menu"><p id="grid"></p>
-<label id="compact-option"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
+<label class="setting"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
+<label class="setting"><span>Text size</span><select id="text-size"><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select></label>
 <div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
 <dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy">Copy all</button><button id="refresh">Refresh</button></div><pre id="output"></pre></dialog>`;
 document.body.append(root);
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const compactControls = element<HTMLInputElement>('compact-controls');
+const textSize = element<HTMLSelectElement>('text-size');
+const compactPreference = 'ttyp.compact-controls';
+const textSizePreference = 'ttyp.text-size';
+try {
+    compactControls.checked = localStorage.getItem(compactPreference) === 'true';
+    const savedSize = localStorage.getItem(textSizePreference);
+    if (savedSize && Array.from(textSize.options).some(option => option.value === savedSize))
+        textSize.value = savedSize;
+} catch {
+    // Keep the default controls when storage is unavailable.
+}
+root.classList.toggle('compact-controls', compactControls.checked);
+root.style.setProperty('--terminal-font-size', `${textSize.value}px`);
 const status = (text: string) => {
     element('status').textContent = text;
 };
 const term = new Terminal({
-    fontSize: 14,
+    fontSize: Number(textSize.value),
     fontFamily: 'TTYD Nerd Font, monospace',
     theme: { background: '#101419', foreground: '#e6edf2', cursor: '#8ce6c8' },
     scrollback: 5000,
@@ -58,8 +73,6 @@ const draft = element<HTMLTextAreaElement>('draft');
 const dialog = element<HTMLDialogElement>('reader');
 const output = element('output');
 const menu = element<HTMLDialogElement>('terminal-menu');
-const compactControls = element<HTMLInputElement>('compact-controls');
-const compactPreference = 'ttyp.compact-controls';
 let menuTab = '';
 let readId = '';
 let historyOffset: number | undefined;
@@ -353,20 +366,23 @@ toggleKeys.onclick = () => {
     }
 };
 extraKeys.onclick = () => showMoreKeys(moreKeys.hidden);
-try {
-    compactControls.checked = localStorage.getItem(compactPreference) === 'true';
-} catch {
-    // The layout can still be changed when storage is unavailable.
-}
-root.classList.toggle('compact-controls', compactControls.checked);
-compactControls.onchange = () => {
-    root.classList.toggle('compact-controls', compactControls.checked);
-    layout();
+function savePreference(key: string, value: string) {
     try {
-        localStorage.setItem(compactPreference, String(compactControls.checked));
+        localStorage.setItem(key, value);
     } catch {
         // The choice remains active for this page.
     }
+}
+compactControls.onchange = () => {
+    root.classList.toggle('compact-controls', compactControls.checked);
+    layout();
+    savePreference(compactPreference, String(compactControls.checked));
+};
+textSize.onchange = () => {
+    term.options.fontSize = Number(textSize.value);
+    root.style.setProperty('--terminal-font-size', `${textSize.value}px`);
+    layout();
+    savePreference(textSizePreference, textSize.value);
 };
 element('new').onclick = () => request('create');
 element('menu').onclick = () => {
@@ -484,6 +500,6 @@ setInterval(() => {
     if (Date.now() - lastResponse > 45000) management?.close();
     else if (!busy && management?.readyState === WebSocket.OPEN) request('state');
 }, 2000);
-void document.fonts.load('14px "TTYD Nerd Font"').then(layout);
+void document.fonts.load(`${term.options.fontSize}px "TTYD Nerd Font"`).then(layout);
 layout();
 void connect();

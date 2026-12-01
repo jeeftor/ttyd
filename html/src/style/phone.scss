@@ -64,6 +64,9 @@ nav {
 #signin { align-self: flex-start; padding: 6px 10px; color: var(--accent); }
 #status:empty { padding: 0; }
 
+.focus-mode nav, .focus-mode footer, .focus-mode #composer, .focus-mode #key-tray { display: none; }
+#restore-controls { position: absolute; z-index: 1; top: 0; right: 0; background: transparent; padding: 0; color: var(--accent); text-shadow: 0 1px 2px var(--terminal); }
+#enter-focus { width: 100%; margin-bottom: 6px; }
 #terminal-area { flex: 1; min-height: 50px; position: relative; }
 #screen { touch-action: pan-x pan-y; height: 100%; overflow: auto; overscroll-behavior-y: contain; background: var(--terminal); }
 

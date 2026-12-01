@@ -81,6 +81,9 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   for smaller text. Both controls adjust terminal and history text from 12 to
   20 px and refit the terminal grid. Your browser remembers your settings. Closing a tab terminates its
   applications. Closing the browser only detaches.
+- Choose **Focus mode** in the ⋯ menu to hide the controls. Tap the terminal to
+  type, swipe down for history, or tap **⋯** at the top right to restore the
+  controls. Rotation keeps Focus mode active. Reloading restores the normal layout.
 - A connected phone controls terminal dimensions. Desktop browsers mirror that
   grid. Phone connections stop holding sizing after their heartbeat expires.
   Without a phone, desktop clients provide dimensions. Heartbeats with the

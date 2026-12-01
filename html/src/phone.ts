@@ -7,7 +7,7 @@ const root = document.createElement('main');
 root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button id="new" aria-label="New tab">+</button><button id="menu" aria-label="Terminal menu" aria-haspopup="dialog">⋯</button></nav>
 <div id="status" role="status">Connecting…</div>
 <a id="signin" target="_blank" rel="noopener" hidden>Sign in again</a>
-<div id="terminal-area"><section id="screen"><div id="terminal"></div></section>
+<div id="terminal-area"><button id="restore-controls" aria-label="Restore terminal controls" title="Restore terminal controls" hidden>⋯</button><section id="screen"><div id="terminal"></div></section>
 <section id="key-tray" aria-label="Terminal keys" hidden><div id="keys"></div>
 <button id="extra" aria-controls="more" aria-expanded="false">More keys</button><div id="more" hidden></div></section></div>
 <section id="composer" hidden><label for="draft">Prompt draft</label><textarea id="draft" autocapitalize="off" spellcheck="false" placeholder="Compose or dictate a prompt…"></textarea><div class="actions"><button id="insert">Insert into terminal</button><button id="dismiss">Hide draft</button></div></section>
@@ -18,6 +18,7 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <button id="toggle-keys" aria-controls="key-tray" aria-expanded="false"><span class="key-icon" aria-hidden="true">•••</span>Keys</button>
 </footer>
 <dialog id="terminal-menu" aria-label="Terminal menu"><p id="grid"></p>
+<button id="enter-focus">Focus mode</button>
 <label class="setting"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
 <div class="setting"><label for="text-size">Text size</label><div class="size-controls"><button id="smaller" aria-label="Decrease text size">−</button><select id="text-size"><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select><button id="larger" aria-label="Increase text size">+</button></div></div>
 <div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
@@ -504,6 +505,21 @@ element('menu').onclick = () => {
     element<HTMLButtonElement>('rename-tab').disabled = !menuTab;
     element<HTMLButtonElement>('close-tab').disabled = !menuTab;
     menu.showModal();
+};
+const restoreControls = element<HTMLButtonElement>('restore-controls');
+element('enter-focus').onclick = () => {
+    menu.close();
+    resetKeys();
+    root.classList.add('focus-mode');
+    restoreControls.hidden = false;
+    restoreControls.focus({ preventScroll: true });
+    layout();
+};
+restoreControls.onclick = () => {
+    root.classList.remove('focus-mode');
+    restoreControls.hidden = true;
+    element('menu').focus({ preventScroll: true });
+    layout();
 };
 element('menu-done').onclick = () => menu.close();
 element('rename-tab').onclick = () => {

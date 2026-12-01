@@ -83,8 +83,8 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   current tab. Turn on **Compact controls** there to use smaller tabs, toolbar
   buttons, and shortcut keys. Under **Text size**, tap **−** or **+**, or choose a size directly.
   On the live terminal or in history, spread two fingers for larger text or pinch them together
-  for smaller text. Both controls adjust terminal and history text from 12 to
-  20 px and refit the terminal grid. Your browser remembers your settings. Closing a tab terminates its
+  for smaller text. Both controls adjust terminal and history text from 6 to
+  20 px in 2 px steps (default 14 px) and refit the terminal grid. Your browser remembers your settings. Closing a tab terminates its
   applications. Closing the browser only detaches.
 - Choose **Focus mode** in the ⋯ menu to hide the controls. Tap the terminal to
   type, swipe down for history, or tap **⋯** at the top right to restore the

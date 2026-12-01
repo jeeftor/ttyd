@@ -1,3 +1,4 @@
+const { readFileSync } = require('fs');
 const { src, dest, task, series } = require('gulp');
 const clean = require('gulp-clean');
 const gzip = require('gulp-gzip');
@@ -5,9 +6,9 @@ const inlineSource = require('gulp-inline-source');
 const rename = require('gulp-rename');
 const through2 = require('through2');
 
-const genHeader = (size, buf, len) => {
+const genArray = (name, buf) => {
     let idx = 0;
-    let data = 'unsigned char index_html[] = {\n  ';
+    let data = `unsigned char ${name}[] = {\n  `;
 
     for (const value of buf) {
         idx++;
@@ -18,16 +19,20 @@ const genHeader = (size, buf, len) => {
         data += (current >>> 4).toString(16);
         data += (current & 0xf).toString(16);
 
-        if (idx === len) {
+        if (idx === buf.length) {
             data += '\n';
         } else {
             data += idx % 12 === 0 ? ',\n  ' : ', ';
         }
     }
 
-    data += '};\n';
-    data += `unsigned int index_html_len = ${len};\n`;
+    return data + '};\n';
+};
+const genHeader = (size, buf) => {
+    let data = genArray('index_html', buf);
+    data += `unsigned int index_html_len = ${buf.length};\n`;
     data += `unsigned int index_html_size = ${size};\n`;
+    if (process.env.TTYP) data += genArray('apple_touch_icon', readFileSync(`${buildDir}/apple-touch-icon.png`));
     return data;
 };
 const buildDir = process.env.TTYP ? 'dist-phone' : 'dist';
@@ -59,7 +64,7 @@ task(
             .pipe(
                 through2.obj((file, enc, cb) => {
                     const buf = file.contents;
-                    file.contents = Buffer.from(genHeader(fileSize, buf, buf.length));
+                    file.contents = Buffer.from(genHeader(fileSize, buf));
                     return cb(null, file);
                 })
             )

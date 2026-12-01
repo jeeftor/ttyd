@@ -44,7 +44,12 @@ const baseConfig = {
             extensions: ['js', 'jsx', 'ts', 'tsx'],
         }),
         new CopyWebpackPlugin({
-            patterns: [{ from: './favicon.png', to: '.' }],
+            patterns: process.env.TTYP
+                ? [
+                      { from: './ttyp-favicon.png', to: 'favicon.png' },
+                      { from: './ttyp-apple-touch-icon.png', to: 'apple-touch-icon.png' },
+                  ]
+                : [{ from: './favicon.png', to: '.' }],
         }),
         new MiniCssExtractPlugin({
             filename: devMode ? '[name].css' : '[name].[contenthash].css',

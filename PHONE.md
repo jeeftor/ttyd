@@ -43,6 +43,8 @@ changes are performed by building ttyp.
 
 ## Using your phone
 
+Use Safari’s **Add to Home Screen** action to save ttyp with its phone terminal icon.
+
 - The compact tab strip leaves more room for terminal output. Use the bottom
   toolbar for Keyboard, Compose, Read / copy, and Keys. Tap
   Keyboard to bring up your keyboard. Tap Keys to show or hide a tray with

@@ -2,26 +2,39 @@
 const assert = require('node:assert/strict');
 const {spawn, execFileSync} = require('node:child_process');
 const {once} = require('node:events');
+const {readFileSync} = require('node:fs');
 const {setTimeout: delay} = require('node:timers/promises');
 const WebSocket = require('ws');
 const binary = process.env.TTYP_BINARY || './build-phone/ttyp';
 const socketName = `ttyp-test-${process.pid}`;
 const port = 17862;
+const origin = `http://127.0.0.1:${port}`;
+const basePath = '/mobile';
 let server;
 const sockets = [];
 function start() {
-    server = spawn(binary, ['-i', '127.0.0.1', '-p', String(port), '--tmux-socket', socketName], {stdio: ['ignore', 'ignore', 'pipe']});
+    server = spawn(binary, ['-i', '127.0.0.1', '-p', String(port), '--tmux-socket', socketName, '--base-path', basePath], {stdio: ['ignore', 'ignore', 'pipe']});
     server.stderr.on('data', data => { if(process.env.DEBUG) process.stderr.write(data); });
 }
 async function ready() {
     for(let i=0; i<100; i++) {
-        try {const r = await fetch(`http://127.0.0.1:${port}/token`); if(r.ok)return;} catch {}
+        try {const r = await fetch(`${origin}${basePath}/token`); if(r.ok)return;} catch {}
         await delay(100);
     }
     throw Error('Server did not start');
 }
+async function verifyIcons() {
+    const html = await (await fetch(`${origin}${basePath}/`)).text();
+    const favicon = readFileSync('html/src/ttyp-favicon.png').toString('base64');
+    assert.ok(html.includes(`data:image/png;base64,${favicon}`));
+    assert.match(html, /rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon\.png"/);
+    const icon = await fetch(`${origin}${basePath}/apple-touch-icon.png`);
+    assert.equal(icon.status,200);
+    assert.equal(icon.headers.get('content-type'),'image/png');
+    assert.deepEqual(Buffer.from(await icon.arrayBuffer()),readFileSync('html/src/ttyp-apple-touch-icon.png'));
+}
 async function manage(phone, cols, rows) {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, 'tty', {origin: `http://127.0.0.1:${port}`});
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${basePath}/ws`, 'tty', {origin});
     sockets.push(ws); await once(ws, 'open');
     ws.send(Buffer.from(JSON.stringify({AuthToken:'', manage:true})));
     return async (op, fields={}) => {
@@ -33,7 +46,8 @@ async function manage(phone, cols, rows) {
 }
 (async()=>{
     start(); await ready();
-    const forbidden = new WebSocket(`ws://127.0.0.1:${port}/ws`, 'tty', {origin:'https://untrusted.example'});
+    await verifyIcons();
+    const forbidden = new WebSocket(`ws://127.0.0.1:${port}${basePath}/ws`, 'tty', {origin:'https://untrusted.example'});
     const denied = await new Promise(resolve => { forbidden.on('unexpected-response', (_,response)=>{resolve(response.statusCode);response.destroy();}); forbidden.on('error',()=>resolve(403)); });
     assert.notEqual(denied,101);
     const phone = await manage(1, 42, 20);
@@ -58,7 +72,7 @@ async function manage(phone, cols, rows) {
     assert.ok(state.tabs.some(t=>t.name==='Devin test'));
     await resumed('close',{id:first}); state=await resumed('close',{id:second}); assert.equal(state.tabs.length,0);
     state=await resumed('create'); assert.equal(state.tabs.length,1);
-    console.log('PASS: tabs, mirrored selection, targeted paste, phone sizing, restart persistence, empty workspace');
+    console.log('PASS: icons under a base path, tabs, mirrored selection, targeted paste, phone sizing, restart persistence, empty workspace');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
     for(const ws of sockets)ws.terminate();
     server?.kill('SIGTERM');

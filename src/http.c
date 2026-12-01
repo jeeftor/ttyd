@@ -84,6 +84,9 @@ static bool uncompress_html(char **output, size_t *output_len) {
 }
 
 static void pss_buffer_free(struct pss_http *pss) {
+#ifdef TTYP
+  if (pss->buffer == (char *)apple_touch_icon) return;
+#endif
   if (pss->buffer != (char *)index_html && pss->buffer != html_cache) free(pss->buffer);
 }
 
@@ -144,6 +147,24 @@ int callback_http(struct lws *wsi, enum lws_callback_reasons reason, void *user,
           return 1;
         goto try_to_reuse;
       }
+
+#ifdef TTYP
+      size_t index_len = strlen(endpoints.index);
+      if (strncmp(pss->path, endpoints.index, index_len) == 0 &&
+          strcmp(pss->path + index_len, "apple-touch-icon.png") == 0) {
+        if (lws_add_http_header_status(wsi, HTTP_STATUS_OK, &p, end) ||
+            lws_add_http_header_by_token(wsi, WSI_TOKEN_HTTP_CONTENT_TYPE, (unsigned char *)"image/png", 9, &p, end) ||
+            lws_add_http_header_content_length(wsi, sizeof(apple_touch_icon), &p, end) ||
+            lws_finalize_http_header(wsi, &p, end) ||
+            lws_write(wsi, buffer + LWS_PRE, p - (buffer + LWS_PRE), LWS_WRITE_HTTP_HEADERS) < 0)
+          return 1;
+
+        pss->buffer = pss->ptr = (char *)apple_touch_icon;
+        pss->len = sizeof(apple_touch_icon);
+        lws_callback_on_writable(wsi);
+        break;
+      }
+#endif
 
       if (strcmp(pss->path, endpoints.index) != 0) {
         lws_return_http_status(wsi, HTTP_STATUS_NOT_FOUND, NULL);

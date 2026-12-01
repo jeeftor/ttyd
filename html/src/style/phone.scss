@@ -200,7 +200,7 @@ dialog .actions { position: sticky; top: -12px; padding: 4px 0; background: var(
 .size-controls { display: flex; align-items: center; gap: 4px; }
 .size-controls button { color: var(--accent); background: var(--surface); font-size: 20px; }
 #text-size { min-height: 36px; padding-inline: 8px; font: inherit; }
-pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--terminal-font-size) monospace; user-select: text; -webkit-user-select: text; }
+pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--reader-font-size, var(--terminal-font-size)) monospace; user-select: text; -webkit-user-select: text; }
 
 @media (max-width: 600px), (pointer: coarse) {
   nav { padding-block: 1px; }

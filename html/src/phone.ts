@@ -31,11 +31,17 @@ const compactControls = element<HTMLInputElement>('compact-controls');
 const textSize = element<HTMLSelectElement>('text-size');
 const compactPreference = 'ttyp.compact-controls';
 const textSizePreference = 'ttyp.text-size';
+const readerSizePreference = 'ttyp.reader-text-size';
+let readerSize: string | undefined;
+function savedTextSize(key: string) {
+    const value = localStorage.getItem(key);
+    return value && Array.from(textSize.options).some(option => option.value === value) ? value : undefined;
+}
 try {
     compactControls.checked = localStorage.getItem(compactPreference) === 'true';
-    const savedSize = localStorage.getItem(textSizePreference);
-    if (savedSize && Array.from(textSize.options).some(option => option.value === savedSize))
-        textSize.value = savedSize;
+    textSize.value = savedTextSize(textSizePreference) ?? textSize.value;
+    readerSize = savedTextSize(readerSizePreference);
+    if (readerSize) root.style.setProperty('--reader-font-size', `${readerSize}px`);
 } catch {
     // Keep the default controls when storage is unavailable.
 }
@@ -725,6 +731,7 @@ function firstVisibleCharacter() {
     return range;
 }
 for (const surface of [terminalScreen, historyScroll]) {
+    const reading = surface === historyScroll;
     let pinch: { distance: number; size: number; anchor?: Range } | undefined;
     surface.addEventListener(
         'touchstart',
@@ -735,8 +742,8 @@ for (const surface of [terminalScreen, historyScroll]) {
                 if (distance > 0) {
                     pinch = {
                         distance,
-                        size: Number(textSize.value),
-                        anchor: surface === historyScroll ? firstVisibleCharacter() : undefined,
+                        size: Number(reading ? readerSize ?? textSize.value : textSize.value),
+                        anchor: reading ? firstVisibleCharacter() : undefined,
                     };
                 }
                 event.preventDefault();
@@ -755,9 +762,15 @@ for (const surface of [terminalScreen, historyScroll]) {
             const nearest = options.reduce((best, option) =>
                 Math.abs(Number(option.value) - target) < Math.abs(Number(best.value) - target) ? option : best
             );
-            if (nearest.index === textSize.selectedIndex) return;
+            if (!reading) {
+                selectSize(nearest.index);
+                return;
+            }
+            if (nearest.value === (readerSize ?? textSize.value)) return;
             const before = pinch.anchor?.getBoundingClientRect().top;
-            selectSize(nearest.index);
+            readerSize = nearest.value;
+            root.style.setProperty('--reader-font-size', `${readerSize}px`);
+            savePreference(readerSizePreference, readerSize);
             if (pinch.anchor && before !== undefined)
                 historyScroll.scrollTop += pinch.anchor.getBoundingClientRect().top - before;
         },

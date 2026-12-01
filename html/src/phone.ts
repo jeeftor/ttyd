@@ -18,7 +18,7 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 </footer>
 <dialog id="terminal-menu" aria-label="Terminal menu"><p id="grid"></p>
 <label class="setting"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
-<label class="setting"><span>Text size</span><select id="text-size"><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select></label>
+<div class="setting"><label for="text-size">Text size</label><div class="size-controls"><button id="smaller" aria-label="Decrease text size">−</button><select id="text-size"><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select><button id="larger" aria-label="Increase text size">+</button></div></div>
 <div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
 <dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy">Copy all</button><button id="refresh">Refresh</button></div><div id="history-scroll"><pre id="output"></pre></div></dialog>`;
 document.body.append(root);
@@ -382,12 +382,28 @@ compactControls.onchange = () => {
     layout();
     savePreference(compactPreference, String(compactControls.checked));
 };
-textSize.onchange = () => {
+const smaller = element<HTMLButtonElement>('smaller');
+const larger = element<HTMLButtonElement>('larger');
+function updateSizeButtons() {
+    smaller.disabled = textSize.selectedIndex === 0;
+    larger.disabled = textSize.selectedIndex === textSize.length - 1;
+}
+function applyTextSize() {
+    updateSizeButtons();
     term.options.fontSize = Number(textSize.value);
     root.style.setProperty('--terminal-font-size', `${textSize.value}px`);
     layout();
     savePreference(textSizePreference, textSize.value);
-};
+}
+function selectSize(index: number) {
+    if (index === textSize.selectedIndex) return;
+    textSize.selectedIndex = index;
+    applyTextSize();
+}
+updateSizeButtons();
+textSize.onchange = applyTextSize;
+smaller.onclick = () => selectSize(textSize.selectedIndex - 1);
+larger.onclick = () => selectSize(textSize.selectedIndex + 1);
 element('new').onclick = () => request('create');
 element('menu').onclick = () => {
     menuTab = active;
@@ -442,27 +458,54 @@ element('read-close').onclick = () => {
 };
 const terminalScreen = element('screen');
 let touchStart: { x: number; y: number } | undefined;
+let pinch: { distance: number; size: number } | undefined;
+function fingerDistance(touches: TouchList) {
+    return Math.hypot(touches[1].clientX - touches[0].clientX, touches[1].clientY - touches[0].clientY);
+}
 terminalScreen.addEventListener(
     'touchstart',
     event => {
+        pinch = undefined;
+        if (event.touches.length === 2) {
+            const distance = fingerDistance(event.touches);
+            if (distance > 0) pinch = { distance, size: Number(textSize.value) };
+            event.preventDefault();
+        }
         const touch = event.touches[0];
         touchStart =
             event.touches.length === 1 && terminalScreen.scrollTop === 0
                 ? { x: touch.clientX, y: touch.clientY }
                 : undefined;
     },
-    { capture: true, passive: true }
+    { capture: true, passive: false }
+);
+terminalScreen.addEventListener(
+    'touchmove',
+    event => {
+        if (!pinch || event.touches.length !== 2) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const target = (pinch.size * fingerDistance(event.touches)) / pinch.distance;
+        const options = Array.from(textSize.options);
+        const nearest = options.reduce((best, option) =>
+            Math.abs(Number(option.value) - target) < Math.abs(Number(best.value) - target) ? option : best
+        );
+        selectSize(nearest.index);
+    },
+    { capture: true, passive: false }
 );
 terminalScreen.addEventListener(
     'touchcancel',
     () => {
         touchStart = undefined;
+        pinch = undefined;
     },
     { capture: true, passive: true }
 );
 terminalScreen.addEventListener(
     'touchend',
     event => {
+        pinch = undefined;
         const start = touchStart;
         touchStart = undefined;
         if (!start || event.touches.length || term.hasSelection()) return;

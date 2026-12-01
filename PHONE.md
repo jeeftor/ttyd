@@ -67,9 +67,10 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   inside its own interface.
 - The ⋯ menu shows the terminal dimensions and lets you rename or close the
   current tab. Turn on **Compact controls** there to use smaller tabs, toolbar
-  buttons, and shortcut keys. Use **Text size** to resize terminal and history
-  text. Your browser remembers both choices. Browser pinch zoom magnifies the
-  page while keeping the shared grid size steady. Closing a tab terminates its
+  buttons, and shortcut keys. Under **Text size**, tap **−** or **+**, or choose a size directly.
+  On the live terminal, spread two fingers for larger text or pinch them together
+  for smaller text. Both controls adjust terminal and history text from 12 to
+  20 px and refit the terminal grid. Your browser remembers your settings. Closing a tab terminates its
   applications. Closing the browser only detaches.
 - A connected phone controls terminal dimensions. Desktop browsers mirror that
   grid. Phone connections stop holding sizing after their heartbeat expires.

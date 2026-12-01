@@ -64,7 +64,7 @@ nav {
 #status:empty { padding: 0; }
 
 #terminal-area { flex: 1; min-height: 50px; position: relative; }
-#screen { height: 100%; overflow: auto; overscroll-behavior-y: contain; background: var(--terminal); }
+#screen { touch-action: pan-x pan-y; height: 100%; overflow: auto; overscroll-behavior-y: contain; background: var(--terminal); }
 
 footer {
   display: grid;
@@ -184,6 +184,8 @@ dialog .actions { position: sticky; top: -12px; padding: 4px 0; background: var(
   font-size: 14px;
 }
 #compact-controls { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.size-controls { display: flex; align-items: center; gap: 4px; }
+.size-controls button { color: var(--accent); background: var(--surface); font-size: 20px; }
 #text-size { min-height: 36px; padding-inline: 8px; font: inherit; }
 pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--terminal-font-size) monospace; user-select: text; -webkit-user-select: text; }
 

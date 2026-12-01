@@ -20,7 +20,7 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <label class="setting"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
 <div class="setting"><label for="text-size">Text size</label><div class="size-controls"><button id="smaller" aria-label="Decrease text size">−</button><select id="text-size"><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select><button id="larger" aria-label="Increase text size">+</button></div></div>
 <div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
-<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy">Copy all</button><button id="refresh">Refresh</button></div><div id="history-scroll"><pre id="output"></pre></div></dialog>`;
+<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy" disabled>Copy all</button><button id="refresh">Refresh</button></div><div id="copy-status" role="status"></div><div id="history-scroll"><pre id="output"></pre></div></dialog>`;
 document.body.append(root);
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const compactControls = element<HTMLInputElement>('compact-controls');
@@ -70,6 +70,9 @@ let lastResponse = Date.now();
 let tabs: { id: string; name: string; active: boolean }[] = [];
 const drafts = new Map<string, string>();
 const draft = element<HTMLTextAreaElement>('draft');
+const insert = element<HTMLButtonElement>('insert');
+const copy = element<HTMLButtonElement>('copy');
+const copyStatus = element('copy-status');
 const dialog = element<HTMLDialogElement>('reader');
 const historyScroll = element('history-scroll');
 const output = element('output');
@@ -167,15 +170,24 @@ function connectTerminal() {
 }
 function updateTabs() {
     const strip = element('tabs');
-    strip.replaceChildren();
-    for (const tab of tabs) {
-        const button = document.createElement('button');
-        button.textContent = tab.name;
-        button.ariaPressed = String(tab.active);
-        button.onclick = () => request('select', { id: tab.id });
-        strip.append(button);
-    }
     const selected = tabs.find(tab => tab.active)?.id ?? '';
+    const buttons = new Map(Array.from(strip.querySelectorAll('button'), button => [button.dataset.id, button]));
+    for (const [id, button] of buttons) {
+        if (!tabs.some(tab => tab.id === id)) button.remove();
+    }
+    tabs.forEach((tab, index) => {
+        let button = buttons.get(tab.id);
+        if (!button) {
+            button = document.createElement('button');
+            button.dataset.id = tab.id;
+            button.onclick = () => request('select', { id: tab.id });
+        }
+        if (button.textContent !== tab.name) button.textContent = tab.name;
+        if (button.ariaPressed !== String(tab.active)) button.ariaPressed = String(tab.active);
+        if (strip.children[index] !== button) strip.insertBefore(button, strip.children.item(index));
+    });
+    if (selected && active !== selected)
+        strip.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (active !== selected) resetKeys();
     active = selected;
 }
@@ -213,6 +225,8 @@ async function connect() {
             if (dialog.open && flight?.op === 'capture' && flight.fields.id === readId) {
                 if (state.text !== undefined) {
                     output.textContent = state.text;
+                    copy.disabled = false;
+                    copyStatus.textContent = '';
                     if (historyOffset !== undefined) {
                         historyScroll.scrollTop =
                             historyScroll.scrollHeight - historyScroll.clientHeight - historyOffset;
@@ -225,6 +239,7 @@ async function connect() {
             flight = undefined;
             const next = queue.shift();
             if (next) request(next.op, next.fields);
+            updateInsert();
         };
         socket.onclose = () => {
             resetKeys();
@@ -234,6 +249,8 @@ async function connect() {
             terminal = undefined;
             flight = undefined;
             queue.length = 0;
+            updateInsert();
+            if (dialog.open && copy.disabled) output.textContent = 'Disconnected. Tap Refresh after reconnecting.';
             status('Disconnected. Reconnecting; unsent drafts are preserved.');
             setTimeout(connect, retry);
             retry = Math.min(15000, retry * 2);
@@ -427,15 +444,26 @@ element('compose').onclick = () => {
     draft.value = drafts.get(draftId) ?? '';
     element('composer').hidden = false;
     layout();
+    updateInsert();
     draft.focus();
 };
-draft.oninput = () => drafts.set(draftId, draft.value);
+function updateInsert() {
+    const target = tabs.find(tab => tab.id === draftId);
+    const label = target ? `Insert into “${target.name}”` : 'Tab unavailable';
+    if (insert.textContent !== label) insert.textContent = label;
+    const pending = [flight, ...queue].some(action => action?.op === 'insert' && action.fields.id === draftId);
+    insert.disabled = !target || !draft.value || pending || management?.readyState !== WebSocket.OPEN;
+}
+draft.oninput = () => {
+    drafts.set(draftId, draft.value);
+    updateInsert();
+};
 element('dismiss').onclick = () => {
     element('composer').hidden = true;
     layout();
 };
-element('insert').onclick = () => {
-    if (draft.value) request('insert', { id: draftId, text: draft.value });
+insert.onclick = () => {
+    if (request('insert', { id: draftId, text: draft.value })) updateInsert();
 };
 function captureHistory() {
     if (!request('capture', { id: readId }) && output.textContent === 'Loading…')
@@ -445,6 +473,8 @@ function showHistory(offset?: number) {
     if (!active || dialog.open) return;
     readId = active;
     historyOffset = offset;
+    copy.disabled = true;
+    copyStatus.textContent = '';
     output.textContent = 'Loading…';
     dialog.showModal();
     historyScroll.scrollTop = 0;
@@ -458,54 +488,77 @@ element('read-close').onclick = () => {
 };
 const terminalScreen = element('screen');
 let touchStart: { x: number; y: number } | undefined;
-let pinch: { distance: number; size: number } | undefined;
 function fingerDistance(touches: TouchList) {
     return Math.hypot(touches[1].clientX - touches[0].clientX, touches[1].clientY - touches[0].clientY);
+}
+function firstVisibleCharacter() {
+    const rect = historyScroll.getBoundingClientRect();
+    const range = document.caretRangeFromPoint?.(rect.left + 2, rect.top + 2);
+    if (!range || range.startContainer !== output.firstChild || !(range.startContainer instanceof Text)) return;
+    range.setEnd(range.startContainer, Math.min(range.startOffset + 1, range.startContainer.length));
+    return range;
+}
+for (const surface of [terminalScreen, historyScroll]) {
+    let pinch: { distance: number; size: number; anchor?: Range } | undefined;
+    surface.addEventListener(
+        'touchstart',
+        event => {
+            pinch = undefined;
+            if (event.touches.length === 2) {
+                const distance = fingerDistance(event.touches);
+                if (distance > 0) {
+                    pinch = {
+                        distance,
+                        size: Number(textSize.value),
+                        anchor: surface === historyScroll ? firstVisibleCharacter() : undefined,
+                    };
+                }
+                event.preventDefault();
+            }
+        },
+        { capture: true, passive: false }
+    );
+    surface.addEventListener(
+        'touchmove',
+        event => {
+            if (!pinch || event.touches.length !== 2) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const target = (pinch.size * fingerDistance(event.touches)) / pinch.distance;
+            const options = Array.from(textSize.options);
+            const nearest = options.reduce((best, option) =>
+                Math.abs(Number(option.value) - target) < Math.abs(Number(best.value) - target) ? option : best
+            );
+            if (nearest.index === textSize.selectedIndex) return;
+            const before = pinch.anchor?.getBoundingClientRect().top;
+            selectSize(nearest.index);
+            if (pinch.anchor && before !== undefined)
+                historyScroll.scrollTop += pinch.anchor.getBoundingClientRect().top - before;
+        },
+        { capture: true, passive: false }
+    );
 }
 terminalScreen.addEventListener(
     'touchstart',
     event => {
-        pinch = undefined;
-        if (event.touches.length === 2) {
-            const distance = fingerDistance(event.touches);
-            if (distance > 0) pinch = { distance, size: Number(textSize.value) };
-            event.preventDefault();
-        }
         const touch = event.touches[0];
         touchStart =
             event.touches.length === 1 && terminalScreen.scrollTop === 0
                 ? { x: touch.clientX, y: touch.clientY }
                 : undefined;
     },
-    { capture: true, passive: false }
-);
-terminalScreen.addEventListener(
-    'touchmove',
-    event => {
-        if (!pinch || event.touches.length !== 2) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const target = (pinch.size * fingerDistance(event.touches)) / pinch.distance;
-        const options = Array.from(textSize.options);
-        const nearest = options.reduce((best, option) =>
-            Math.abs(Number(option.value) - target) < Math.abs(Number(best.value) - target) ? option : best
-        );
-        selectSize(nearest.index);
-    },
-    { capture: true, passive: false }
+    { capture: true, passive: true }
 );
 terminalScreen.addEventListener(
     'touchcancel',
     () => {
         touchStart = undefined;
-        pinch = undefined;
     },
     { capture: true, passive: true }
 );
 terminalScreen.addEventListener(
     'touchend',
     event => {
-        pinch = undefined;
         const start = touchStart;
         touchStart = undefined;
         if (!start || event.touches.length || term.hasSelection()) return;
@@ -515,12 +568,12 @@ terminalScreen.addEventListener(
     },
     { capture: true, passive: true }
 );
-element('copy').onclick = async () => {
+copy.onclick = async () => {
     try {
         await navigator.clipboard.writeText(output.textContent ?? '');
-        status('Copied.');
+        copyStatus.textContent = 'Copied.';
     } catch {
-        status('Select text in the reader and use the browser Copy command.');
+        copyStatus.textContent = 'Select text and use Copy on your phone.';
     }
 };
 window.visualViewport?.addEventListener('resize', layout);

@@ -54,7 +54,9 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
 - Tap Ctrl and type one letter to send a Ctrl shortcut. Tap Ctrl again to
   cancel. Ctrl+C is always available as its own key. Hold ↑ or ↓ to repeat.
 - Compose opens a native text editor suitable for paste and iPhone dictation.
-  Insert transfers the draft to its original tab without pressing Enter. The
+  The Insert button names the original tab, even after you switch tabs. It
+  waits for acknowledgment before allowing another insert and preserves the draft
+  on failure. Inserting does not press Enter. The
   application controls bracketed-paste behavior; press Enter separately to submit.
 - Drafts are kept per window in browser memory while the page is open. Reloading
   discards drafts. A network reconnect does not replay your input.
@@ -63,12 +65,13 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   **Read / copy** also opens the current pane and up to 5,000 available tmux
   scrollback lines. New panes start with a 5,000-line history limit. Existing
   panes retain the limit they were created with. Tap **Refresh** to update the
-  snapshot. Use the application's navigation keys for history that it keeps
+  snapshot. **Copy all** becomes available when the snapshot loads and reports
+  the result inside the reader. Pinching in history keeps your place. Use the application's navigation keys for history that it keeps
   inside its own interface.
 - The ⋯ menu shows the terminal dimensions and lets you rename or close the
   current tab. Turn on **Compact controls** there to use smaller tabs, toolbar
   buttons, and shortcut keys. Under **Text size**, tap **−** or **+**, or choose a size directly.
-  On the live terminal, spread two fingers for larger text or pinch them together
+  On the live terminal or in history, spread two fingers for larger text or pinch them together
   for smaller text. Both controls adjust terminal and history text from 12 to
   20 px and refit the terminal grid. Your browser remembers your settings. Closing a tab terminates its
   applications. Closing the browser only detaches.

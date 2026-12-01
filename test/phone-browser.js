@@ -14,12 +14,14 @@ let browser;
     const context = await browser.newContext({viewport:{width:390,height:844},screen:{width:390,height:844},isMobile:true,hasTouch:true});
     const phone = await context.newPage();
     const touch = engine === chromium ? await context.newCDPSession(phone) : null;
+    let inserts=0;
     const errors=[];phone.on('pageerror',error=>errors.push(error.message));
     const sent = [];
     let management, resizeRequests = 0, redraws = 0;
     const isState = ({payload}) => typeof payload === 'string' && payload.includes('"tabs"');
     phone.on('websocket',ws=>{
         ws.on('framesent',({payload})=>{
+            if(typeof payload==='string' && JSON.parse(payload).op==='insert') inserts++;
             if(Buffer.isBuffer(payload) && payload[0]===48) sent.push(payload.subarray(1).toString());
             if(Buffer.isBuffer(payload) && payload[0]===49) resizeRequests++;
         });
@@ -38,21 +40,34 @@ let browser;
     assert.equal(await phone.locator('#status').textContent(),'');
     await phone.evaluate(async()=>{ await document.fonts.ready; });
     // Capturing output waits for a server response with the fitted terminal size.
-    await phone.locator('#read').tap();
+    assert.equal(await phone.evaluate(()=>{
+        document.querySelector('#read').click();
+        return document.querySelector('#copy').disabled;
+    }),true);
     await phone.waitForFunction(()=>document.querySelector('#output').textContent!=='Loading…');
+    assert.equal(await phone.locator('#copy').isEnabled(),true);
+    if(touch) {
+        await context.grantPermissions(['clipboard-read','clipboard-write']);
+        await phone.locator('#copy').tap();
+        await phone.waitForFunction(()=>document.querySelector('#copy-status').textContent==='Copied.');
+        assert.equal(await phone.evaluate(()=>navigator.clipboard.readText()),await phone.locator('#output').textContent());
+    }
     await phone.locator('#read-close').tap();
     await management.waitForEvent('framereceived',{predicate:isState});
+    const originalTab = await phone.locator('#tabs button').first().elementHandle();
+    await originalTab.focus();
     const idle = {resizeRequests,redraws};
     await management.waitForEvent('framereceived',{predicate:isState});
     await delay(100);
     assert.deepEqual({resizeRequests,redraws},idle,'A steady viewport should stay quiet across heartbeats');
+    assert.equal(await originalTab.evaluate(el=>el===document.activeElement),true);
+    const pinch = async (from, to, y=250) => {
+        const points = span => [1,2].map(id=>({id,x:190+(id===1?-span:span),y}));
+        await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points(from)});
+        await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:points(to)});
+        await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    };
     if(touch) {
-        const pinch = async (from, to) => {
-            const points = span => [1,2].map(id=>({id,x:190+(id===1?-span:span),y:250}));
-            await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points(from)});
-            await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:points(to)});
-            await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-        };
         await pinch(40,65);
         assert.equal(await phone.locator('#text-size').inputValue(),'20');
         assert.equal(await phone.evaluate(()=>visualViewport.scale),1);
@@ -90,8 +105,15 @@ let browser;
     assert.equal(await grid(),initialGrid);
     await phone.locator('#compose').click();
     await phone.locator('#draft').fill('echo phone-browser-heck');
-    await phone.locator('#insert').click();
+    const destination = await originalTab.textContent();
+    assert.equal(await phone.locator('#insert').textContent(),`Insert into “${destination}”`);
+    assert.equal(await phone.locator('#insert').evaluate(button=>{
+        button.click();
+        button.click();
+        return button.disabled;
+    }),true);
     await phone.waitForFunction(()=>document.querySelector('#draft').value==='');
+    assert.equal(inserts,1);
     await phone.locator('#dismiss').click();
     await terminalInput.evaluate(input=>input.blur());
     await keys.tap();
@@ -192,6 +214,21 @@ let browser;
             element.addEventListener('scroll',wait);
             wait();
         }));
+        await historyScroll.evaluate(el=>el.scrollTop=el.scrollHeight/2);
+        const firstLine = () => historyScroll.evaluate(el=>{
+            const rect = el.getBoundingClientRect();
+            const r = document.caretRangeFromPoint(rect.left+2,rect.top+2);
+            return r.startContainer.textContent.slice(r.startOffset).split('\n')[0];
+        });
+        const line = await firstLine();
+        assert.match(line,/HISTORY-/);
+        const rect = await historyScroll.boundingBox();
+        const mid = rect.y+rect.height/2;
+        await pinch(40,65,mid);
+        assert.equal(await phone.locator('#text-size').inputValue(),'20');
+        assert.equal(await firstLine(),line);
+        await pinch(60,42,mid);
+        assert.equal(await firstLine(),line);
         const oldScroll = await historyScroll.evaluate(el=>el.scrollTop);
         await swipe(historyScroll,0,160);
         await phone.waitForFunction(oldScroll=>document.querySelector('#history-scroll').scrollTop<oldScroll,oldScroll);
@@ -214,8 +251,12 @@ let browser;
     const desktop=await browser.newPage({viewport:{width:1280,height:800}});
     await desktop.goto(`http://127.0.0.1:${port}/`);
     await desktop.locator('#tabs button').first().waitFor();
+    await phone.locator('#compose').tap();
+    await phone.locator('#draft').fill('draft for second tab');
     await desktop.locator('#tabs button').first().click();
     await phone.waitForFunction(()=>document.querySelector('#tabs button').getAttribute('aria-pressed')==='true');
+    assert.equal(await phone.locator('#insert').textContent(),'Insert into “Phone test”');
+    await phone.locator('#dismiss').tap();
     const phoneGrid = await grid();
     await desktop.waitForFunction(grid=>document.querySelector('#grid').textContent.startsWith(grid),phoneGrid);
     await fs.mkdir('output/playwright',{recursive:true});

@@ -22,7 +22,9 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <label class="setting"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
 <div class="setting"><label for="text-size">Text size</label><div class="size-controls"><button id="smaller" aria-label="Decrease text size">−</button><select id="text-size"><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select><button id="larger" aria-label="Increase text size">+</button></div></div>
 <div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
-<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy" disabled>Copy all</button><button id="refresh">Refresh</button></div><div id="copy-status" role="status"></div><div id="history-scroll"><button id="earlier" hidden>Load earlier</button><pre id="output"></pre></div></dialog>`;
+<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy" disabled>Copy all</button><button id="refresh">Refresh</button><button id="find" aria-label="Find in history" aria-expanded="false" aria-controls="find-bar"><span class="find-icon" aria-hidden="true"></span></button></div>
+<section id="find-bar" aria-label="Find in history" hidden><div><input id="find-query" type="search" aria-label="Search history" placeholder="Find in history" autocapitalize="off" spellcheck="false"><button id="find-prev" aria-label="Previous match">↑</button><button id="find-next" aria-label="Next match">↓</button></div><span id="find-result" role="status"></span><button id="find-earlier" hidden>Search earlier</button></section>
+<div id="copy-status" role="status"></div><div id="history-scroll"><button id="earlier" hidden>Load earlier</button><pre id="output"></pre></div></dialog>`;
 document.body.append(root);
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const compactControls = element<HTMLInputElement>('compact-controls');
@@ -299,9 +301,19 @@ async function connect() {
                             historyScroll.scrollHeight - historyScroll.clientHeight - historyOffset;
                         historyOffset = undefined;
                     }
+                    if (!findBar.hidden) {
+                        const previous =
+                            flight.op === 'earlier' && selectedMatch >= 0
+                                ? matchOffsets[selectedMatch] + state.text.length
+                                : undefined;
+                        updateMatches(previous);
+                        if (searchOlder && !matchOffsets.length && state.earlier) queueMicrotask(loadSearchPage);
+                        else searchOlder = false;
+                    }
                 } else if (flight.op === 'earlier') {
                     earlier.hidden = true;
                     copyStatus.textContent = 'Tap Refresh to reload history.';
+                    stopOlderSearch();
                 } else if (output.textContent === 'Loading…') {
                     output.textContent = state.error ?? 'Could not load history. Tap Refresh to try again.';
                 }
@@ -321,6 +333,7 @@ async function connect() {
             terminalReady = false;
             if (!earlier.hidden) copyStatus.textContent = 'Tap Refresh to load more history after reconnecting.';
             earlier.hidden = true;
+            stopOlderSearch();
             refresh.disabled = false;
             flight = undefined;
             queue.length = 0;
@@ -558,6 +571,108 @@ element('dismiss').onclick = () => {
 insert.onclick = () => {
     if (request('insert', { id: draftId, text: draft.value })) updateInsert();
 };
+const findBar = element('find-bar');
+const query = element<HTMLInputElement>('find-query');
+const searchEarlier = element<HTMLButtonElement>('find-earlier');
+const previousMatch = element<HTMLButtonElement>('find-prev');
+const nextMatch = element<HTMLButtonElement>('find-next');
+const findResult = element('find-result');
+let matchOffsets: number[] = [];
+let selectedMatch = -1;
+let searchOlder = false;
+
+function clearHighlight() {
+    const mark = output.querySelector('mark');
+    if (mark) {
+        mark.replaceWith(document.createTextNode(mark.textContent ?? ''));
+        output.normalize();
+    }
+}
+function showMatch(index: number, reveal = true) {
+    clearHighlight();
+    selectedMatch = index;
+    const count = matchOffsets.length;
+    previousMatch.disabled = nextMatch.disabled = count < 2;
+    searchEarlier.hidden = !query.value || count > 0 || earlier.hidden;
+    searchEarlier.disabled = searchOlder || refresh.disabled;
+    if (index < 0) {
+        findResult.textContent = !query.value
+            ? ''
+            : searchOlder && !earlier.hidden
+            ? 'Searching earlier…'
+            : 'No matches';
+        return;
+    }
+    findResult.textContent = `${index + 1} of ${count}`;
+    output.normalize();
+    const node = output.firstChild as Text;
+    const match = node.splitText(matchOffsets[index]);
+    match.splitText(query.value.length);
+    const mark = document.createElement('mark');
+    match.replaceWith(mark);
+    mark.append(match);
+    if (reveal) mark.scrollIntoView({ block: 'nearest' });
+}
+function updateMatches(previousOffset?: number) {
+    matchOffsets = [];
+    if (query.value && !copy.disabled) {
+        const escaped = query.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const pattern = new RegExp(escaped, 'gi');
+        const text = output.textContent ?? '';
+        let match: RegExpExecArray | null;
+        while ((match = pattern.exec(text)) !== null) matchOffsets.push(match.index);
+    }
+    const index = previousOffset === undefined ? 0 : Math.max(0, matchOffsets.indexOf(previousOffset));
+    showMatch(matchOffsets.length ? index : -1, previousOffset === undefined);
+}
+function stopOlderSearch() {
+    searchOlder = false;
+    searchEarlier.hidden = true;
+    if (!findBar.hidden && !matchOffsets.length && query.value) findResult.textContent = 'No matches in loaded text';
+}
+function loadSearchPage() {
+    if (searchOlder && !findBar.hidden && !earlier.hidden && !refresh.disabled) {
+        captureHistory(true);
+        if (!refresh.disabled) stopOlderSearch();
+    }
+}
+function closeFind() {
+    clearHighlight();
+    query.value = '';
+    findBar.hidden = true;
+    searchOlder = false;
+    matchOffsets = [];
+    selectedMatch = -1;
+    element('find').setAttribute('aria-expanded', 'false');
+}
+element('find').onclick = () => {
+    if (!findBar.hidden) return closeFind();
+    findBar.hidden = false;
+    element('find').setAttribute('aria-expanded', 'true');
+    updateMatches();
+    query.focus();
+};
+query.oninput = () => {
+    searchOlder = false;
+    updateMatches();
+};
+function stepMatch(step: number) {
+    const count = matchOffsets.length;
+    if (count) showMatch((selectedMatch + step + count) % count);
+}
+previousMatch.onclick = () => stepMatch(-1);
+nextMatch.onclick = () => stepMatch(1);
+query.onkeydown = event => {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        stepMatch(event.shiftKey ? -1 : 1);
+    }
+};
+searchEarlier.onclick = () => {
+    searchOlder = true;
+    showMatch(-1);
+    loadSearchPage();
+};
 function captureHistory(older = false) {
     if (request(older ? 'earlier' : 'capture', { id: readId, paged: 1, generation: readerGeneration })) {
         earlier.disabled = refresh.disabled = true;
@@ -567,6 +682,7 @@ function captureHistory(older = false) {
 }
 function showHistory(offset?: number) {
     if (!active || dialog.open) return;
+    closeFind();
     readerGeneration++;
     readId = active;
     earlier.hidden = true;
@@ -582,6 +698,7 @@ function showHistory(offset?: number) {
 }
 element('read').onclick = () => showHistory();
 dialog.addEventListener('close', () => {
+    if (!dialog.open) closeFind();
     if (!dialog.open && (!earlier.hidden || refresh.disabled) && management?.readyState === WebSocket.OPEN)
         request('discard-history');
 });

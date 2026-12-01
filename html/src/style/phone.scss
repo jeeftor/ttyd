@@ -173,6 +173,14 @@ dialog {
 dialog::backdrop { background: #05080bb3; }
 dialog .actions { position: sticky; top: -12px; padding: 4px 0; background: var(--surface); }
 #reader[open] { display: flex; flex-direction: column; overflow: hidden; }
+#reader #find { flex: 0 0 44px; }
+.find-icon { display: inline-block; position: relative; width: 14px; height: 14px; border: 2px solid; border-radius: 50%; }
+.find-icon::after { content: ''; position: absolute; width: 7px; height: 2px; background: currentColor; right: -6px; bottom: -3px; transform: rotate(45deg); }
+#find-bar { flex-shrink: 0; }
+#find-bar > div { display: flex; gap: 4px; }
+#find-query { min-width: 0; flex: 1; font-size: 16px; }
+#find-result { font-size: 13px; color: var(--muted); }
+#output mark { color: var(--terminal); background: var(--accent); }
 #reader .actions { position: static; flex-shrink: 0; }
 #insert { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #history-scroll { overflow-anchor: none; touch-action: pan-x pan-y; min-height: 0; overflow: auto; overscroll-behavior: contain; }

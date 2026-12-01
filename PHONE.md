@@ -74,6 +74,10 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   while keeping your place. **Copy loaded** copies the visible and scrollable text
   you have loaded. It becomes **Copy all** when the entire snapshot is available. Pinching in history keeps your place. Use the application's navigation keys for history that it keeps
   inside its own interface.
+- In the reader, tap the magnifier to **Find in history**. Type text and use
+  the arrows to move between matches. Search ignores case and treats punctuation
+  literally. If there is no match in loaded text, tap **Search earlier** to load
+  older pages until a match appears or you reach the beginning.
 - The ⋯ menu shows the terminal dimensions and lets you rename or close the
   current tab. Turn on **Compact controls** there to use smaller tabs, toolbar
   buttons, and shortcut keys. Under **Text size**, tap **−** or **+**, or choose a size directly.

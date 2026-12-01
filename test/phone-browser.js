@@ -385,6 +385,26 @@ let browser;
     assert.equal(await phone.locator('#copy').textContent(),'Copy all');
     await phone.locator('#read-close').tap();
 
+    await phone.locator('#read').tap();
+    await phone.waitForFunction(()=>document.querySelector('#copy').textContent==='Copy loaded');
+    await phone.getByRole('button',{name:'Find in history'}).tap();
+    const query = phone.getByRole('searchbox',{name:'Search history'});
+    const marked = phone.locator('#output mark');
+    await query.fill('page-349');
+    assert.equal(await marked.textContent(),'PAGE-349');
+    assert.equal(await phone.locator('#find-result').textContent(),'1 of 10');
+    await phone.getByRole('button',{name:'Previous match'}).tap();
+    assert.equal(await phone.locator('#find-result').textContent(),'10 of 10');
+    await phone.getByRole('button',{name:'Next match'}).tap();
+    assert.equal(await phone.locator('#find-result').textContent(),'1 of 10');
+    await query.fill('PAGE-.*');
+    assert.equal(await marked.count(),0);
+    await query.fill('page-0001');
+    await phone.getByRole('button',{name:'Search earlier'}).tap();
+    await marked.waitFor();
+    assert.equal(await marked.textContent(),'PAGE-0001');
+    await phone.locator('#read-close').tap();
+
     await phone.route('**/token',route=>route.fulfill({contentType:'text/html',body:'<p>Gateway sign in</p>'}));
     await phone.evaluate(()=>window.testSockets.at(-1).close());
     await phone.locator('#signin').waitFor();

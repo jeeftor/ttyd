@@ -61,6 +61,7 @@ nav {
 #tabs button[aria-pressed='true'] { color: var(--accent); background: var(--selected); }
 #new, #menu { flex: 0 0 auto; background: transparent; color: var(--muted); font-size: 22px; padding: 0; }
 #status { font-size: 12px; padding: 4px 10px; color: var(--muted); }
+#signin { align-self: flex-start; padding: 6px 10px; color: var(--accent); }
 #status:empty { padding: 0; }
 
 #terminal-area { flex: 1; min-height: 50px; position: relative; }
@@ -171,7 +172,7 @@ dialog .actions { position: sticky; top: -12px; padding: 4px 0; background: var(
 #reader[open] { display: flex; flex-direction: column; overflow: hidden; }
 #reader .actions { position: static; flex-shrink: 0; }
 #insert { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#history-scroll { touch-action: pan-x pan-y; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#history-scroll { overflow-anchor: none; touch-action: pan-x pan-y; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 #grid { margin: 4px 0 10px; color: var(--muted); font-size: 13px; }
 .setting {
   display: flex;

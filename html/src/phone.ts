@@ -6,6 +6,7 @@ import './style/phone.scss';
 const root = document.createElement('main');
 root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button id="new" aria-label="New tab">+</button><button id="menu" aria-label="Terminal menu" aria-haspopup="dialog">⋯</button></nav>
 <div id="status" role="status">Connecting…</div>
+<a id="signin" target="_blank" rel="noopener" hidden>Sign in again</a>
 <div id="terminal-area"><section id="screen"><div id="terminal"></div></section>
 <section id="key-tray" aria-label="Terminal keys" hidden><div id="keys"></div>
 <button id="extra" aria-controls="more" aria-expanded="false">More keys</button><div id="more" hidden></div></section></div>
@@ -20,7 +21,7 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <label class="setting"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
 <div class="setting"><label for="text-size">Text size</label><div class="size-controls"><button id="smaller" aria-label="Decrease text size">−</button><select id="text-size"><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select><button id="larger" aria-label="Increase text size">+</button></div></div>
 <div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
-<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy" disabled>Copy all</button><button id="refresh">Refresh</button></div><div id="copy-status" role="status"></div><div id="history-scroll"><pre id="output"></pre></div></dialog>`;
+<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy" disabled>Copy all</button><button id="refresh">Refresh</button></div><div id="copy-status" role="status"></div><div id="history-scroll"><button id="earlier" hidden>Load earlier</button><pre id="output"></pre></div></dialog>`;
 document.body.append(root);
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const compactControls = element<HTMLInputElement>('compact-controls');
@@ -57,6 +58,11 @@ const decoder = new TextDecoder();
 let management: WebSocket | undefined;
 let terminal: WebSocket | undefined;
 let token = '';
+const signIn = element<HTMLAnchorElement>('signin');
+signIn.href = location.href;
+let fetching: AbortController | undefined;
+let retryTimer: number | undefined;
+let terminalReady = false;
 let active = '';
 let busy = false;
 let retry = 1000;
@@ -79,6 +85,9 @@ const output = element('output');
 const menu = element<HTMLDialogElement>('terminal-menu');
 let menuTab = '';
 let readId = '';
+let readerGeneration = 0;
+const earlier = element<HTMLButtonElement>('earlier');
+const refresh = element<HTMLButtonElement>('refresh');
 let historyOffset: number | undefined;
 let flight: { op: string; fields: Record<string, unknown> } | undefined;
 const queue: { op: string; fields: Record<string, unknown> }[] = [];
@@ -138,7 +147,7 @@ function request(op: string, fields: Record<string, unknown> = {}) {
 }
 function send(data: string) {
     activity = true;
-    if (terminal?.readyState !== WebSocket.OPEN) {
+    if (!terminalReady || terminal?.readyState !== WebSocket.OPEN) {
         status('Terminal disconnected; input was not sent.');
         return;
     }
@@ -160,12 +169,23 @@ function connectTerminal() {
     };
     socket.onmessage = event => {
         const bytes = new Uint8Array(event.data);
-        if (bytes[0] === 48) term.write(bytes.subarray(1));
+        if (terminal !== socket || bytes[0] !== 48) return;
+        term.write(bytes.subarray(1));
+        if (!terminalReady) {
+            terminalReady = true;
+            retry = 1000;
+            status('');
+        }
     };
     socket.onclose = () => {
         if (terminal !== socket) return;
         terminal = undefined;
+        terminalReady = false;
         resetKeys();
+        if (tabs.length && !stopped) {
+            status('Reconnecting…');
+            management?.close();
+        }
     };
 }
 function updateTabs() {
@@ -191,12 +211,36 @@ function updateTabs() {
     if (active !== selected) resetKeys();
     active = selected;
 }
-async function connect() {
+function scheduleReconnect() {
+    window.clearTimeout(retryTimer);
     if (stopped) return;
+    retryTimer = window.setTimeout(connect, retry);
+    retry = Math.min(15000, retry * 2);
+}
+async function connect() {
+    if (stopped || fetching || management) return;
+    window.clearTimeout(retryTimer);
+    const controller = new AbortController();
+    fetching = controller;
     try {
-        const response = await fetch(`${path}/token`, { cache: 'no-store' });
-        if (!response.ok) throw new Error('Sign in through your access gateway, then reload.');
+        const response = await fetch(`${path}/token`, {
+            cache: 'no-store',
+            redirect: 'manual',
+            signal: controller.signal,
+        });
+        if (
+            response.type === 'opaqueredirect' ||
+            [401, 403].includes(response.status) ||
+            (response.ok && response.headers.get('content-type')?.includes('text/html'))
+        ) {
+            signIn.hidden = false;
+            status('Sign in, then return here to reconnect.');
+            return;
+        }
+        if (!response.ok) throw new Error(`Connection failed (HTTP ${response.status}). Retrying…`);
         token = (await response.json()).token;
+        if (stopped || controller.signal.aborted) return;
+        signIn.hidden = true;
         const socket = new WebSocket(url, ['tty']);
         management = socket;
         socket.onopen = () => {
@@ -209,22 +253,44 @@ async function connect() {
             const state = JSON.parse(typeof event.data === 'string' ? event.data : decoder.decode(event.data));
             busy = false;
             lastResponse = Date.now();
-            retry = 1000;
             tabs = state.tabs;
             cols = state.cols;
             rows = state.rows;
             updateTabs();
             dimensions();
             connectTerminal();
-            status(state.error || (tabs.length ? '' : 'No terminals. Tap + to open a shell.'));
+            status(
+                state.error ||
+                    (tabs.length
+                        ? terminalReady
+                            ? ''
+                            : 'Connecting to terminal…'
+                        : 'No terminals. Tap + to open a shell.')
+            );
             if (flight?.op === 'insert' && !state.error) {
                 const id = String(flight.fields.id);
                 if (drafts.get(id) === flight.fields.text) drafts.delete(id);
                 if (draftId === id && draft.value === flight.fields.text) draft.value = '';
             }
-            if (dialog.open && flight?.op === 'capture' && flight.fields.id === readId) {
+            if (
+                dialog.open &&
+                flight &&
+                ['capture', 'earlier'].includes(flight.op) &&
+                flight.fields.generation === readerGeneration
+            ) {
+                earlier.disabled = refresh.disabled = false;
                 if (state.text !== undefined) {
-                    output.textContent = state.text;
+                    const previousHeight = historyScroll.scrollHeight;
+                    const previousTop = historyScroll.scrollTop;
+                    earlier.hidden = !state.earlier;
+                    copy.textContent = state.earlier ? 'Copy loaded' : 'Copy all';
+                    if (flight.op === 'earlier') {
+                        output.prepend(document.createTextNode(state.text));
+                        historyScroll.scrollTop = previousTop + historyScroll.scrollHeight - previousHeight;
+                    } else {
+                        output.textContent = state.text;
+                        if (state.earlier && historyOffset === undefined) historyOffset = 0;
+                    }
                     copy.disabled = false;
                     copyStatus.textContent = '';
                     if (historyOffset !== undefined) {
@@ -232,6 +298,9 @@ async function connect() {
                             historyScroll.scrollHeight - historyScroll.clientHeight - historyOffset;
                         historyOffset = undefined;
                     }
+                } else if (flight.op === 'earlier') {
+                    earlier.hidden = true;
+                    copyStatus.textContent = 'Tap Refresh to reload history.';
                 } else if (output.textContent === 'Loading…') {
                     output.textContent = state.error ?? 'Could not load history. Tap Refresh to try again.';
                 }
@@ -242,23 +311,30 @@ async function connect() {
             updateInsert();
         };
         socket.onclose = () => {
+            if (management !== socket) return;
             resetKeys();
             busy = false;
             management = undefined;
             terminal?.close();
             terminal = undefined;
+            terminalReady = false;
+            if (!earlier.hidden) copyStatus.textContent = 'Tap Refresh to load more history after reconnecting.';
+            earlier.hidden = true;
+            refresh.disabled = false;
             flight = undefined;
             queue.length = 0;
             updateInsert();
             if (dialog.open && copy.disabled) output.textContent = 'Disconnected. Tap Refresh after reconnecting.';
             status('Disconnected. Reconnecting; unsent drafts are preserved.');
-            setTimeout(connect, retry);
-            retry = Math.min(15000, retry * 2);
+            scheduleReconnect();
         };
     } catch (error) {
-        status(String(error));
-        setTimeout(connect, retry);
-        retry = Math.min(15000, retry * 2);
+        if (!controller.signal.aborted) {
+            status(String(error));
+            scheduleReconnect();
+        }
+    } finally {
+        if (fetching === controller) fetching = undefined;
     }
 }
 root.addEventListener('pointerdown', () => {
@@ -284,7 +360,8 @@ term.onResize(({ cols, rows }) => {
         terminal.send(encoder.encode(`1${JSON.stringify({ columns: cols, rows })}`));
 });
 term.onBinary(data => {
-    if (terminal?.readyState === WebSocket.OPEN) terminal.send(Uint8Array.from(`0${data}`, char => char.charCodeAt(0)));
+    if (terminalReady && terminal?.readyState === WebSocket.OPEN)
+        terminal.send(Uint8Array.from(`0${data}`, char => char.charCodeAt(0)));
 });
 function repeatKey(button: HTMLButtonElement, press: () => void) {
     let pointer: number | undefined;
@@ -465,13 +542,20 @@ element('dismiss').onclick = () => {
 insert.onclick = () => {
     if (request('insert', { id: draftId, text: draft.value })) updateInsert();
 };
-function captureHistory() {
-    if (!request('capture', { id: readId }) && output.textContent === 'Loading…')
-        output.textContent = 'Could not load history. Tap Refresh to try again.';
+function captureHistory(older = false) {
+    if (request(older ? 'earlier' : 'capture', { id: readId, paged: 1, generation: readerGeneration })) {
+        earlier.disabled = refresh.disabled = true;
+    } else {
+        copyStatus.textContent = 'Could not load history. Tap Refresh to try again.';
+    }
 }
 function showHistory(offset?: number) {
     if (!active || dialog.open) return;
+    readerGeneration++;
     readId = active;
+    earlier.hidden = true;
+    refresh.disabled = false;
+    copy.textContent = 'Copy all';
     historyOffset = offset;
     copy.disabled = true;
     copyStatus.textContent = '';
@@ -481,7 +565,12 @@ function showHistory(offset?: number) {
     captureHistory();
 }
 element('read').onclick = () => showHistory();
-element('refresh').onclick = captureHistory;
+dialog.addEventListener('close', () => {
+    if (!dialog.open && (!earlier.hidden || refresh.disabled) && management?.readyState === WebSocket.OPEN)
+        request('discard-history');
+});
+refresh.onclick = () => captureHistory();
+earlier.onclick = () => captureHistory(true);
 element('read-close').onclick = () => {
     dialog.close();
     term.scrollToBottom();
@@ -494,7 +583,7 @@ function fingerDistance(touches: TouchList) {
 function firstVisibleCharacter() {
     const rect = historyScroll.getBoundingClientRect();
     const range = document.caretRangeFromPoint?.(rect.left + 2, rect.top + 2);
-    if (!range || range.startContainer !== output.firstChild || !(range.startContainer instanceof Text)) return;
+    if (!range || !output.contains(range.startContainer) || !(range.startContainer instanceof Text)) return;
     range.setEnd(range.startContainer, Math.min(range.startOffset + 1, range.startContainer.length));
     return range;
 }
@@ -580,19 +669,31 @@ window.visualViewport?.addEventListener('resize', layout);
 window.visualViewport?.addEventListener('scroll', layout);
 window.addEventListener('resize', layout);
 window.addEventListener('blur', resetKeys);
+function resume() {
+    if (stopped || document.hidden) return;
+    if (!management) void connect();
+    else if (Date.now() - lastResponse > 45000) management.close();
+    else if (!busy && management.readyState === WebSocket.OPEN) request('state');
+}
+window.addEventListener('online', resume);
+window.addEventListener('focus', resume);
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) resetKeys();
+    else resume();
 });
 window.addEventListener('pagehide', () => {
     resetKeys();
     stopped = true;
+    window.clearTimeout(retryTimer);
+    fetching?.abort();
+    fetching = undefined;
     management?.close();
     terminal?.close();
 });
 window.addEventListener('pageshow', event => {
     if (event.persisted) {
         stopped = false;
-        void connect();
+        resume();
     }
 });
 setInterval(() => {

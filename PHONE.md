@@ -59,14 +59,20 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   on failure. Inserting does not press Enter. The
   application controls bracketed-paste behavior; press Enter separately to submit.
 - Drafts are kept per window in browser memory while the page is open. Reloading
-  discards drafts. A network reconnect does not replay your input.
+  discards drafts. A dropped terminal connection shows a reconnect message until
+  terminal output resumes. Returning to the app or getting back online checks the
+  connection. Input typed while disconnected is never queued or replayed. If the
+  gateway session expires, tap **Sign in again**, then return to the original
+  terminal to reconnect with your draft still open.
 - Swipe down on the live terminal to open history near the latest output.
   Swipe up or down to read, and tap **Jump to live** to return to the terminal.
   **Read / copy** also opens the current pane and up to 5,000 available tmux
   scrollback lines. New panes start with a 5,000-line history limit. Existing
   panes retain the limit they were created with. Tap **Refresh** to update the
-  snapshot. **Copy all** becomes available when the snapshot loads and reports
-  the result inside the reader. Pinching in history keeps your place. Use the application's navigation keys for history that it keeps
+  snapshot. For long captures the reader opens the newest portion first.
+  Scroll to the top and tap **Load earlier** to prepend more of that same snapshot
+  while keeping your place. **Copy loaded** copies the visible and scrollable text
+  you have loaded. It becomes **Copy all** when the entire snapshot is available. Pinching in history keeps your place. Use the application's navigation keys for history that it keeps
   inside its own interface.
 - The ⋯ menu shows the terminal dimensions and lets you rename or close the
   current tab. Turn on **Compact controls** there to use smaller tabs, toolbar

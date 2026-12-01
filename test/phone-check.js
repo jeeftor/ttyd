@@ -72,6 +72,24 @@ async function manage(phone, cols, rows) {
     const resumed = await manage(0,100,30);
     state = await resumed('state'); assert.equal(state.tabs.length,2);
     assert.ok(state.tabs.some(t=>t.name==='Devin test'));
+    const wide = await manage(1,500,30);
+    await wide('state',{activity:1});
+    const tmux = (...args) => execFileSync('tmux',['-L',socketName,...args],{encoding:'utf8',maxBuffer:8*1024*1024});
+    tmux('send-keys','-t',first,`awk 'BEGIN {for(i=1;i<=3200;i++) printf "%04d %0400d\\n", i, 0; print "END-OF-PAGES"}'`,'Enter');
+    for(let i=0;i<100 && !tmux('capture-pane','-p','-t',first).split('\n').includes('END-OF-PAGES');i++) await delay(100);
+    const snapshot = tmux('capture-pane','-p','-J','-S','-5000','-t',first);
+    assert.ok(Buffer.byteLength(snapshot)>1048576);
+    let page = await wide('capture',{id:first,paged:1});
+    assert.ok(page.earlier);
+    assert.match(page.text,/END-OF-PAGES/);
+    tmux('send-keys','-t',first,'echo after-snapshot','Enter');
+    let combined = page.text;
+    while(page.earlier) {
+        page = await wide('earlier',{id:first});
+        assert.ok(!page.error && page.text.length>0);
+        combined = page.text + combined;
+    }
+    assert.equal(combined,snapshot);
     await resumed('close',{id:first}); state=await resumed('close',{id:second}); assert.equal(state.tabs.length,0);
     state=await resumed('create'); assert.equal(state.tabs.length,1);
     assert.equal(historyLimit(),'5000');

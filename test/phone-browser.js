@@ -13,6 +13,12 @@ let browser;
     browser = await engine.launch({headless:true, ...(process.env.CHROME_HEADLESS_SHELL ? {executablePath:process.env.CHROME_HEADLESS_SHELL}: {})});
     const context = await browser.newContext({viewport:{width:390,height:844},screen:{width:390,height:844},isMobile:true,hasTouch:true});
     const phone = await context.newPage();
+    await phone.addInitScript(()=>{
+        window.testSockets=[];
+        window.WebSocket=class extends WebSocket {
+            constructor(...args) { super(...args); window.testSockets.push(this); }
+        };
+    });
     const touch = engine === chromium ? await context.newCDPSession(phone) : null;
     let inserts=0;
     const errors=[];phone.on('pageerror',error=>errors.push(error.message));
@@ -37,7 +43,7 @@ let browser;
     const tray = phone.getByRole('region',{name:'Terminal keys'});
     const terminalInput = phone.locator('.xterm-helper-textarea');
     const grid = () => phone.locator('#grid').textContent().then(status=>status.split(' · ')[0]);
-    assert.equal(await phone.locator('#status').textContent(),'');
+    await phone.waitForFunction(()=>document.querySelector('#status').textContent==='');
     await phone.evaluate(async()=>{ await document.fonts.ready; });
     // Capturing output waits for a server response with the fitted terminal size.
     assert.equal(await phone.evaluate(()=>{
@@ -327,6 +333,50 @@ let browser;
     await phone.getByRole('button',{name:'Done',exact:true}).tap();
     assert.equal((await keys.boundingBox()).height,44);
     assert.equal(await font('.xterm-rows'),'14px');
+    await phone.locator('#keyboard').tap();
+    await phone.keyboard.type('echo RECONNECT');
+    await phone.waitForFunction(()=>document.querySelector('.xterm-rows').textContent.includes('echo RECONNECT'));
+    await phone.evaluate(()=>window.testSockets.at(-1).close());
+    await phone.waitForFunction(()=>/Reconnect/i.test(document.querySelector('#status').textContent));
+    await phone.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await phone.waitForFunction(()=>window.testSockets.length>=4 && document.querySelector('#status').textContent==='');
+    await phone.locator('#keyboard').tap();
+    await phone.keyboard.type('-ONCE');
+    await phone.keyboard.press('Enter');
+    await phone.waitForFunction(()=>Array.from(document.querySelector('.xterm-rows').children).some(row=>row.textContent.trim()==='RECONNECT-ONCE'));
+    await phone.locator('#read').tap();
+    await phone.waitForFunction(()=>!document.querySelector('#copy').disabled);
+    assert.equal((await phone.locator('#output').textContent()).split('\n').filter(x=>x.trim()==='RECONNECT-ONCE').length,1,(await phone.locator('#output').textContent()).slice(-1000));
+    await phone.locator('#read-close').tap();
+
+    const tmux = (...args) => execFileSync('tmux',['-L',socket,...args],{encoding:'utf8'});
+    tmux('send-keys','-t','phone:',`awk 'BEGIN {for(i=1;i<=3500;i++) printf "PAGE-%04d %015d\\n",i,0; print "PAGING-DONE"}'`,'Enter');
+    await phone.waitForFunction(()=>Array.from(document.querySelector('.xterm-rows').children).some(row=>row.textContent.trim()==='PAGING-DONE'));
+    await phone.locator('#read').tap();
+    await phone.waitForFunction(()=>document.querySelector('#output').textContent.includes('PAGE-3500'));
+    assert.equal(await phone.locator('#copy').textContent(),'Copy loaded');
+    assert.ok(!(await phone.locator('#output').textContent()).includes('PAGE-0001'));
+    const position = await phone.evaluate(()=>{
+        const scroll=document.querySelector('#history-scroll');
+        scroll.scrollTop=200;
+        const r=scroll.getBoundingClientRect();
+        const range=document.caretRangeFromPoint(r.left+2,r.top+2);
+        window.readingRange=range;
+        document.querySelector('#earlier').click();
+        return range.getBoundingClientRect().top;
+    });
+    await phone.waitForFunction(()=>document.querySelector('#output').textContent.includes('PAGE-0001'));
+    assert.ok(Math.abs(await phone.evaluate(()=>window.readingRange.getBoundingClientRect().top)-position)<=2);
+    assert.equal(await phone.locator('#copy').textContent(),'Copy all');
+    await phone.locator('#read-close').tap();
+
+    await phone.route('**/token',route=>route.fulfill({contentType:'text/html',body:'<p>Gateway sign in</p>'}));
+    await phone.evaluate(()=>window.testSockets.at(-1).close());
+    await phone.locator('#signin').waitFor();
+    assert.equal(await phone.locator('#signin').getAttribute('href'),phone.url());
+    await phone.unroute('**/token');
+    await phone.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await phone.waitForFunction(()=>document.querySelector('#signin').hidden && document.querySelector('#status').textContent==='');
     assert.deepEqual(errors,[]);
     console.log('PASS: text size, compact controls, swipe history, phone menu, Ctrl modifier, arrow repeat, key tray, compose/submit/read, tabs, mirroring, reduced viewport');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{

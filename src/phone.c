@@ -1,6 +1,7 @@
 #include "phone.h"
 
 #include <ctype.h>
+#include <fcntl.h>
 #include <json.h>
 #include <poll.h>
 #include <signal.h>
@@ -19,6 +20,8 @@ typedef struct peer {
   struct pss_tty* pss;
   struct peer* next;
   bool busy, phone;
+  FILE* history;
+  char history_id[32];
   uint64_t seen, used;
   int cols, rows;
   char* reply;
@@ -34,7 +37,7 @@ typedef struct {
 } job;
 
 /* Each invocation has an argv boundary and runs off the websocket event loop. */
-static int run(char** args, char** output, const char* input) {
+static int run(char** args, char** output, const char* input, FILE* capture) {
   int out[2];
   FILE* source = tmpfile();
   if (!source) {
@@ -59,7 +62,7 @@ static int run(char** args, char** output, const char* input) {
   posix_spawn_file_actions_t actions;
   posix_spawn_file_actions_init(&actions);
   posix_spawn_file_actions_adddup2(&actions, fileno(source), 0);
-  posix_spawn_file_actions_adddup2(&actions, out[1], 1);
+  posix_spawn_file_actions_adddup2(&actions, capture ? fileno(capture) : out[1], 1);
   posix_spawn_file_actions_adddup2(&actions, out[1], 2);
   posix_spawn_file_actions_addclose(&actions, out[0]);
   posix_spawn_file_actions_addclose(&actions, out[1]);
@@ -94,12 +97,12 @@ static int run(char** args, char** output, const char* input) {
   *output = buf;
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
-#define RUN(...) run((char*[]){__VA_ARGS__, NULL}, &out, NULL)
+#define RUN(...) run((char*[]){__VA_ARGS__, NULL}, &out, NULL, NULL)
 static int new_session(char** output) {
   // tmux fixes a pane's history limit when it creates the pane.
   return run((char*[]){"start-server", ";", "set-option", "-g", "history-limit", "5000", ";", "new-session",
                        "-d", "-s", phone_session, "-c", server->cwd ? server->cwd : ".", NULL},
-             output, NULL);
+             output, NULL, NULL);
 }
 static bool name_ok(const char* s) {
   if (!s || !*s || strlen(s) > 64) return false;
@@ -162,6 +165,53 @@ static bool belongs(json_object* ids, const char* id) {
     if (!strcmp(id, json_object_get_string(json_object_array_get_idx(ids, i)))) return true;
   return false;
 }
+static void close_history(peer* p) {
+  if (p->history) fclose(p->history);
+  p->history = NULL;
+}
+
+static int history_page(peer* p, const char* id, bool earlier, json_object* reply, char** out) {
+  if (!earlier) {
+    close_history(p);
+    p->history = tmpfile();
+    if (!p->history || fcntl(fileno(p->history), F_SETFD, FD_CLOEXEC) < 0) goto failed;
+    snprintf(p->history_id, sizeof(p->history_id), "%s", id);
+    int result = run((char*[]){"capture-pane", "-p", "-J", "-t", (char*)id, "-S", "-5000", NULL},
+                     out, NULL, p->history);
+    if (result) {
+      close_history(p);
+      return result;
+    }
+    if (fseek(p->history, 0, SEEK_END)) goto failed;
+  }
+  if (!p->history || strcmp(id, p->history_id)) goto failed;
+  long end = ftell(p->history);
+  if (end < 0) goto failed;
+  char page[65536];
+  size_t count = end < (long)sizeof(page) ? (size_t)end : sizeof(page);
+  long start = end - (long)count;
+  if (fseek(p->history, start, SEEK_SET) || fread(page, 1, count, p->history) != count) goto failed;
+  size_t skip = 0;
+  if (start) {
+    // Prefer whole lines, but still make progress through a single very long line.
+    char* newline = memchr(page, '\n', count / 2);
+    if (newline) skip = (size_t)(newline - page) + 1;
+    else while (skip < count && ((unsigned char)page[skip] & 0xc0) == 0x80) skip++;
+  }
+  long remaining = start + (long)skip;
+  if (fseek(p->history, remaining, SEEK_SET)) goto failed;
+  json_object_object_add(reply, "text", json_object_new_string_len(page + skip, (int)(count - skip)));
+  json_object_object_add(reply, "earlier", json_object_new_boolean(remaining > 0));
+  if (!remaining) close_history(p);
+  return 0;
+
+failed:
+  close_history(p);
+  free(*out);
+  *out = strdup("History unavailable. Tap Refresh to capture it again.");
+  return -1;
+}
+
 static void execute(uv_work_t* work) {
   job* j = work->data;
   uv_mutex_lock(&commands);
@@ -174,6 +224,8 @@ static void execute(uv_work_t* work) {
       result = RUN("new-window", "-t", phone_session, "-c", server->cwd ? server->cwd : ".");
     else
       result = new_session(&out);
+  } else if (!strcmp(op, "discard-history")) {
+    close_history(j->client);
   } else if (strcmp(op, "state")) {
     if (!belongs(ids, id)) {
       result = -1;
@@ -189,11 +241,13 @@ static void execute(uv_work_t* work) {
         out = strdup("Use a name of 1–128 bytes without tabs or newlines");
       } else
         result = RUN("rename-window", "-t", (char*)id, (char*)name);
+    } else if (!strcmp(op, "earlier") || (!strcmp(op, "capture") && number(j->request, "paged"))) {
+      result = history_page(j->client, id, !strcmp(op, "earlier"), reply, &out);
     } else if (!strcmp(op, "capture")) {
       result = RUN("capture-pane", "-p", "-J", "-t", (char*)id, "-S", "-5000");
       if (!result) json_object_object_add(reply, "text", json_object_new_string(out));
     } else if (!strcmp(op, "insert")) {
-      result = run((char*[]){"load-buffer", "-b", "ttyp-compose", "-", NULL}, &out, str(j->request, "text"));
+      result = run((char*[]){"load-buffer", "-b", "ttyp-compose", "-", NULL}, &out, str(j->request, "text"), NULL);
       if (!result) {
         free(out);
         out = NULL;
@@ -259,6 +313,7 @@ static void finished(uv_work_t* work, int status) {
     lws_callback_on_writable(p->pss->wsi);
   } else {
     free(j->reply);
+    close_history(p);
     free(p);
   }
   json_object_put(j->request);
@@ -282,7 +337,10 @@ void phone_close(struct pss_tty* pss) {
   p->pss = NULL;
   free(p->reply);
   p->reply = NULL;
-  if (!p->busy) free(p);
+  if (!p->busy) {
+    close_history(p);
+    free(p);
+  }
   pss->phone = NULL;
 }
 void phone_request(struct pss_tty* pss, const char* data, size_t len) {

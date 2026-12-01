@@ -20,7 +20,7 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <label class="setting"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
 <label class="setting"><span>Text size</span><select id="text-size"><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select></label>
 <div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
-<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy">Copy all</button><button id="refresh">Refresh</button></div><pre id="output"></pre></dialog>`;
+<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy">Copy all</button><button id="refresh">Refresh</button></div><div id="history-scroll"><pre id="output"></pre></div></dialog>`;
 document.body.append(root);
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const compactControls = element<HTMLInputElement>('compact-controls');
@@ -71,6 +71,7 @@ let tabs: { id: string; name: string; active: boolean }[] = [];
 const drafts = new Map<string, string>();
 const draft = element<HTMLTextAreaElement>('draft');
 const dialog = element<HTMLDialogElement>('reader');
+const historyScroll = element('history-scroll');
 const output = element('output');
 const menu = element<HTMLDialogElement>('terminal-menu');
 let menuTab = '';
@@ -83,8 +84,10 @@ let stopKeyRepeat: (() => void) | undefined;
 
 function layout() {
     const viewport = window.visualViewport;
-    root.style.height = `${viewport?.height ?? innerHeight}px`;
-    root.style.top = `${viewport?.offsetTop ?? 0}px`;
+    const scale = viewport?.scale ?? 1;
+    // Pinch zoom magnifies the view without changing the shared tmux grid.
+    root.style.height = `${viewport ? Math.round(viewport.height * scale) : innerHeight}px`;
+    root.style.top = `${scale === 1 ? viewport?.offsetTop ?? 0 : 0}px`;
     const screen = element('screen');
     const width = screen.clientWidth;
     const height = screen.clientHeight;
@@ -211,7 +214,8 @@ async function connect() {
                 if (state.text !== undefined) {
                     output.textContent = state.text;
                     if (historyOffset !== undefined) {
-                        dialog.scrollTop = dialog.scrollHeight - dialog.clientHeight - historyOffset;
+                        historyScroll.scrollTop =
+                            historyScroll.scrollHeight - historyScroll.clientHeight - historyOffset;
                         historyOffset = undefined;
                     }
                 } else if (output.textContent === 'Loading…') {
@@ -427,7 +431,7 @@ function showHistory(offset?: number) {
     historyOffset = offset;
     output.textContent = 'Loading…';
     dialog.showModal();
-    dialog.scrollTop = 0;
+    historyScroll.scrollTop = 0;
     captureHistory();
 }
 element('read').onclick = () => showHistory();

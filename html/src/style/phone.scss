@@ -167,6 +167,9 @@ dialog {
 }
 dialog::backdrop { background: #05080bb3; }
 dialog .actions { position: sticky; top: -12px; padding: 4px 0; background: var(--surface); }
+#reader[open] { display: flex; flex-direction: column; overflow: hidden; }
+#reader .actions { position: static; flex-shrink: 0; }
+#history-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 #grid { margin: 4px 0 10px; color: var(--muted); font-size: 13px; }
 .setting {
   display: flex;

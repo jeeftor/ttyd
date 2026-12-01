@@ -95,6 +95,12 @@ static int run(char** args, char** output, const char* input) {
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 #define RUN(...) run((char*[]){__VA_ARGS__, NULL}, &out, NULL)
+static int new_session(char** output) {
+  // tmux fixes a pane's history limit when it creates the pane.
+  return run((char*[]){"start-server", ";", "set-option", "-g", "history-limit", "5000", ";", "new-session",
+                       "-d", "-s", phone_session, "-c", server->cwd ? server->cwd : ".", NULL},
+             output, NULL);
+}
 static bool name_ok(const char* s) {
   if (!s || !*s || strlen(s) > 64) return false;
   for (; *s; s++)
@@ -110,7 +116,7 @@ int phone_setup(void) {
   int exists = RUN("has-session", "-t", phone_session);
   free(out);
   out = NULL;
-  if (exists && RUN("new-session", "-d", "-s", phone_session, "-c", server->cwd ? server->cwd : ".") != 0) {
+  if (exists && new_session(&out) != 0) {
     fprintf(stderr, "ttyp: %s\n", out);
     free(out);
     return -1;
@@ -167,7 +173,7 @@ static void execute(uv_work_t* work) {
     if (json_object_array_length(ids))
       result = RUN("new-window", "-t", phone_session, "-c", server->cwd ? server->cwd : ".");
     else
-      result = RUN("new-session", "-d", "-s", phone_session, "-c", server->cwd ? server->cwd : ".");
+      result = new_session(&out);
   } else if (strcmp(op, "state")) {
     if (!belongs(ids, id)) {
       result = -1;

@@ -10,6 +10,7 @@ const socketName = `ttyp-test-${process.pid}`;
 const port = 17862;
 const origin = `http://127.0.0.1:${port}`;
 const basePath = '/mobile';
+const historyLimit = () => execFileSync('tmux',['-L',socketName,'display-message','-p','-t','phone','#{history_limit}'],{encoding:'utf8'}).trim();
 let server;
 const sockets = [];
 function start() {
@@ -52,6 +53,7 @@ async function manage(phone, cols, rows) {
     assert.notEqual(denied,101);
     const phone = await manage(1, 42, 20);
     let state = await phone('state'); assert.equal(state.tabs.length,1);
+    assert.equal(historyLimit(),'5000');
     const first = state.tabs[0].id;
     const desktop = await manage(0, 120, 40);
     state = await desktop('state'); assert.equal(state.cols,42); assert.equal(state.rows,20);
@@ -72,6 +74,7 @@ async function manage(phone, cols, rows) {
     assert.ok(state.tabs.some(t=>t.name==='Devin test'));
     await resumed('close',{id:first}); state=await resumed('close',{id:second}); assert.equal(state.tabs.length,0);
     state=await resumed('create'); assert.equal(state.tabs.length,1);
+    assert.equal(historyLimit(),'5000');
     console.log('PASS: icons under a base path, tabs, mirrored selection, targeted paste, phone sizing, restart persistence, empty workspace');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
     for(const ws of sockets)ws.terminate();

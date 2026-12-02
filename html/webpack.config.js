@@ -1,4 +1,6 @@
 const path = require('path');
+const { createHash } = require('crypto');
+const { readFileSync } = require('fs');
 const { merge } = require('webpack-merge');
 const ESLintPlugin = require('eslint-webpack-plugin');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
@@ -58,6 +60,12 @@ const baseConfig = {
         new HtmlWebpackPlugin({
             inject: false,
             phone: Boolean(process.env.TTYP),
+            iconRevision: process.env.TTYP
+                ? createHash('sha256')
+                      .update(readFileSync(path.join(__dirname, 'src/ttyp-apple-touch-icon.png')))
+                      .digest('hex')
+                      .slice(0, 12)
+                : '',
             minify: {
                 removeComments: true,
                 collapseWhitespace: true,

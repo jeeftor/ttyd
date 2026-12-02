@@ -28,8 +28,10 @@ async function verifyIcons() {
     const html = await (await fetch(`${origin}${basePath}/`)).text();
     const favicon = readFileSync('html/src/ttyp-favicon.png').toString('base64');
     assert.ok(html.includes(`data:image/png;base64,${favicon}`));
-    assert.match(html, /rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon\.png"/);
-    const icon = await fetch(`${origin}${basePath}/apple-touch-icon.png`);
+    const artwork = readFileSync('html/src/ttyp-apple-touch-icon.png');
+    const revision = require('node:crypto').createHash('sha256').update(artwork).digest('hex').slice(0,12);
+    assert.ok(html.includes(`href="apple-touch-icon.png?v=${revision}"`));
+    const icon = await fetch(`${origin}${basePath}/apple-touch-icon.png?v=${revision}`);
     assert.equal(icon.status,200);
     assert.equal(icon.headers.get('content-type'),'image/png');
     assert.deepEqual(Buffer.from(await icon.arrayBuffer()),readFileSync('html/src/ttyp-apple-touch-icon.png'));
@@ -90,6 +92,12 @@ async function manage(phone, cols, rows) {
         combined = page.text + combined;
     }
     assert.equal(combined,snapshot);
+    tmux('send-keys','-t',first,`awk 'BEGIN {printf "%c[31m",27;for(i=1;i<=900;i++) printf "RED-%04d %0100d\\n",i,0; printf "%c[0mCLEAR-END\\n",27}'`,'Enter');
+    for(let i=0;i<100 && !tmux('capture-pane','-p','-t',first).includes('RED-0900');i++) await delay(100);
+    page = await wide('capture',{id:first,paged:1,styled:1});
+    assert.ok(page.earlier && page.text.includes('RED-0900'));
+    assert.deepEqual(page.styles[0],[0,0,1,-1],'The newest page inherits red from the previous page');
+    assert.ok(!page.text.includes('\x1b'));
     await resumed('close',{id:first}); state=await resumed('close',{id:second}); assert.equal(state.tabs.length,0);
     state=await resumed('create'); assert.equal(state.tabs.length,1);
     assert.equal(historyLimit(),'5000');

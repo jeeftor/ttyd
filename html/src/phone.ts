@@ -2,6 +2,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import './style/phone.scss';
+import { HistoryStyle, renderHistory, textRanges } from './historyStyle';
 
 const root = document.createElement('main');
 root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button id="new" aria-label="New tab">+</button><button id="menu" aria-label="Terminal menu" aria-haspopup="dialog">⋯</button></nav>
@@ -23,7 +24,7 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <div class="setting"><label for="text-size">Text size</label><div class="size-controls"><button id="smaller" aria-label="Decrease text size">−</button><select id="text-size"><option value="6">6 px</option><option value="8">8 px</option><option value="10">10 px</option><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select><button id="larger" aria-label="Increase text size">+</button></div></div>
 <button id="fit-columns">Fit 80 columns</button>
 <div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
-<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy" disabled>Copy all</button><button id="refresh">Refresh</button><button id="find" aria-label="Find in history" aria-expanded="false" aria-controls="find-bar"><span class="find-icon" aria-hidden="true"></span></button></div>
+<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy" disabled>Copy all</button><button id="refresh">Refresh</button><button id="reader-fit" hidden>Fit width</button><button id="find" aria-label="Find in history" aria-expanded="false" aria-controls="find-bar"><span class="find-icon" aria-hidden="true"></span></button></div>
 <section id="find-bar" aria-label="Find in history" hidden><div><input id="find-query" type="search" aria-label="Search history" placeholder="Find in history" autocapitalize="off" spellcheck="false"><button id="find-prev" aria-label="Previous match">↑</button><button id="find-next" aria-label="Next match">↓</button></div><span id="find-result" role="status"></span><button id="find-earlier" hidden>Search earlier</button></section>
 <div id="copy-status" role="status"></div><div id="history-scroll"><button id="earlier" hidden>Load earlier</button><pre id="output"></pre></div></dialog>`;
 document.body.append(root);
@@ -97,6 +98,7 @@ const serverVersion = element('server-version');
 let menuTab = '';
 let readId = '';
 interface ReadingPlace {
+    styles?: HistoryStyle[];
     generation: number;
     text?: string;
     pending: boolean;
@@ -308,9 +310,15 @@ async function connect() {
                 place.pending = false;
                 if (state.text !== undefined) {
                     if (flight.op === 'earlier') {
+                        const tail = place.styles ?? [];
+                        const prefix: HistoryStyle[] = state.styles ?? [];
+                        if (prefix.length && tail[0]?.[0] !== 0) tail.unshift([0, 0, -1, -1]);
+                        for (const run of tail) run[0] += state.text.length;
+                        place.styles = prefix.concat(tail);
                         place.text = state.text + (place.text ?? '');
                         if (place.anchor) place.anchor.offset += state.text.length;
                     } else {
+                        place.styles = state.styles;
                         place.text = state.text;
                         place.anchor = undefined;
                     }
@@ -325,10 +333,16 @@ async function connect() {
                     earlier.hidden = !state.earlier;
                     copy.textContent = state.earlier ? 'Copy loaded' : 'Copy all';
                     if (flight.op === 'earlier') {
-                        output.prepend(document.createTextNode(state.text));
-                        historyScroll.scrollTop = previousTop + historyScroll.scrollHeight - previousHeight;
+                        const anchor = firstVisibleCharacter();
+                        const before = anchor?.getBoundingClientRect().top;
+                        output.prepend(renderHistory(state.text, state.styles));
+                        fitReader(true);
+                        if (anchor && before !== undefined)
+                            historyScroll.scrollTop += anchor.getBoundingClientRect().top - before;
+                        else historyScroll.scrollTop = previousTop + historyScroll.scrollHeight - previousHeight;
                     } else {
-                        output.textContent = state.text;
+                        output.replaceChildren(renderHistory(state.text, state.styles));
+                        fitReader(true);
                         if (state.earlier && historyOffset === undefined) historyOffset = 0;
                     }
                     copy.disabled = false;
@@ -636,10 +650,10 @@ let selectedMatch = -1;
 let searchOlder = false;
 
 function clearHighlight() {
-    const mark = output.querySelector('mark');
-    if (mark) {
+    for (const mark of Array.from(output.querySelectorAll('mark'))) {
+        const parent = mark.parentNode;
         mark.replaceWith(document.createTextNode(mark.textContent ?? ''));
-        output.normalize();
+        parent?.normalize();
     }
 }
 function showMatch(index: number, reveal = true) {
@@ -658,14 +672,10 @@ function showMatch(index: number, reveal = true) {
         return;
     }
     findResult.textContent = `${index + 1} of ${count}`;
-    output.normalize();
-    const node = output.firstChild as Text;
-    const match = node.splitText(matchOffsets[index]);
-    match.splitText(query.value.length);
-    const mark = document.createElement('mark');
-    match.replaceWith(mark);
-    mark.append(match);
-    if (reveal) mark.scrollIntoView({ block: 'nearest' });
+    for (const range of textRanges(output, matchOffsets[index], query.value.length)) {
+        range.surroundContents(document.createElement('mark'));
+    }
+    if (reveal) output.querySelector('mark')?.scrollIntoView({ block: 'nearest' });
 }
 function updateMatches(previousOffset?: number) {
     matchOffsets = [];
@@ -730,7 +740,7 @@ searchEarlier.onclick = () => {
 function captureHistory(older = false) {
     const place = readingPlaces.get(readId);
     if (!place) return;
-    if (request(older ? 'earlier' : 'capture', { id: readId, paged: 1, generation: place.generation })) {
+    if (request(older ? 'earlier' : 'capture', { id: readId, paged: 1, styled: 1, generation: place.generation })) {
         place.pending = true;
         earlier.disabled = refresh.disabled = true;
     } else {
@@ -750,14 +760,12 @@ function showHistory(offset?: number) {
     historyOffset = offset;
     copy.disabled = place.text === undefined;
     copyStatus.textContent = place.partial && !place.earlier ? 'Tap Refresh to load more history.' : '';
-    output.textContent = place.text ?? 'Loading…';
+    output.replaceChildren(renderHistory(place.text ?? 'Loading…', place.styles));
     dialog.showModal();
+    fitReader(true);
     historyScroll.scrollTop = place.top;
-    const node = output.firstChild;
-    if (place.anchor && node instanceof Text && place.anchor.offset < node.length) {
-        const range = document.createRange();
-        range.setStart(node, place.anchor.offset);
-        range.setEnd(node, place.anchor.offset + 1);
+    const range = place.anchor && textRanges(output, place.anchor.offset, 1)[0];
+    if (range && place.anchor) {
         historyScroll.scrollTop +=
             range.getBoundingClientRect().top - historyScroll.getBoundingClientRect().top - place.anchor.inset;
     }
@@ -803,6 +811,35 @@ function firstVisibleCharacter() {
     range.setEnd(range.startContainer, Math.min(range.startOffset + 1, range.startContainer.length));
     return range;
 }
+const readerFit = element<HTMLButtonElement>('reader-fit');
+let measuredWidth = 0;
+let naturalWidth = 0;
+function fitReader(contentChanged = false) {
+    readerFit.hidden = !readerSize;
+    if (!dialog.open || readerSize) return;
+    const width = output.clientWidth;
+    if (!width || (!contentChanged && measuredWidth === width)) return;
+    if (contentChanged || !naturalWidth) {
+        const measure = output.cloneNode(true) as HTMLElement;
+        measure.removeAttribute('id');
+        measure.className = 'reader-measure';
+        dialog.append(measure);
+        naturalWidth = measure.getBoundingClientRect().width;
+        measure.remove();
+    }
+    measuredWidth = width;
+    const size = Math.max(6, Math.min(20, Math.floor((16 * width) / Math.max(1, naturalWidth))));
+    root.style.setProperty('--reader-font-size', `${size}px`);
+}
+readerFit.onclick = () => {
+    const anchor = firstVisibleCharacter();
+    const before = anchor?.getBoundingClientRect().top;
+    readerSize = undefined;
+    savePreference(readerSizePreference, '');
+    fitReader(true);
+    if (anchor && before !== undefined) historyScroll.scrollTop += anchor.getBoundingClientRect().top - before;
+};
+new ResizeObserver(() => fitReader()).observe(historyScroll);
 for (const surface of [terminalScreen, historyScroll]) {
     const reading = surface === historyScroll;
     let pinch: { distance: number; size: number; anchor?: Range } | undefined;
@@ -815,7 +852,7 @@ for (const surface of [terminalScreen, historyScroll]) {
                 if (distance > 0) {
                     pinch = {
                         distance,
-                        size: Number(reading ? readerSize ?? textSize.value : textSize.value),
+                        size: reading ? parseFloat(getComputedStyle(output).fontSize) : Number(textSize.value),
                         anchor: reading ? firstVisibleCharacter() : undefined,
                     };
                 }
@@ -839,9 +876,10 @@ for (const surface of [terminalScreen, historyScroll]) {
                 selectSize(nearest.index);
                 return;
             }
-            if (nearest.value === (readerSize ?? textSize.value)) return;
+            if (nearest.value === (readerSize ?? String(pinch.size))) return;
             const before = pinch.anchor?.getBoundingClientRect().top;
             readerSize = nearest.value;
+            readerFit.hidden = false;
             root.style.setProperty('--reader-font-size', `${readerSize}px`);
             savePreference(readerSizePreference, readerSize);
             if (pinch.anchor && before !== undefined)

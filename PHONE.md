@@ -43,7 +43,10 @@ changes are performed by building ttyp.
 
 ## Using your phone
 
-Use Safari’s **Add to Home Screen** action to save ttyp with its phone terminal icon.
+While signed in to ttyp in Safari, use **Share → Add to Home Screen** and check
+the icon preview. The page links to the 180×180 iPhone artwork using a URL
+versioned by the image contents. If an existing clip still shows an old icon,
+add the new clip and verify it before removing the old one.
 
 - The compact tab strip leaves more room for terminal output. Use the bottom
   toolbar for Keyboard, Compose, Read / copy, and Keys. Tap
@@ -87,8 +90,11 @@ Use Safari’s **Add to Home Screen** action to save ttyp with its phone termina
   **Fit 80 columns** chooses the largest available text size that fits at least
   80 columns at the current width, or 6 px if none fits.
   Pinching the live terminal also adjusts its text size and refits the grid.
-  The reader starts at the terminal size. Pinch in **Read / copy** to set a
-  separate reading size and keep your place. **Jump to live** returns to your
+  The reader automatically fits the widest loaded line to its available width
+  (6–20 px), and wraps longer lines at the minimum size. Captures preserve tmux
+  foreground and background colors and common text attributes. Copy and search
+  use the visible plain text. Pinch in **Read / copy** to set a
+  separate reading size and keep your place. Tap **Fit width** to return to automatic sizing. **Jump to live** returns to your
   original terminal size and grid. Your browser remembers both sizes, each
   adjustable from 6 to 20 px in 2 px steps. Closing a tab terminates its
   applications. Closing the browser only detaches.

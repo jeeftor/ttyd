@@ -226,3 +226,5 @@ pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var
     border-radius: 18px 18px 0 0;
   }
 }
+
+.reader-measure { position: fixed; visibility: hidden; pointer-events: none; inset: 0 auto auto 0; width: max-content; max-width: none; margin: 0; white-space: pre; overflow-wrap: normal; font-size: 16px; }

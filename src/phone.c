@@ -1,4 +1,5 @@
 #include "phone.h"
+#include "phone_history.h"
 
 #include <ctype.h>
 #include <fcntl.h>
@@ -19,6 +20,7 @@ static uv_mutex_t commands;
 typedef struct history_file {
   char id[32];
   FILE* file;
+  struct history_styles* styles;
   struct history_file* next;
 } history_file;
 typedef struct peer {
@@ -172,6 +174,7 @@ static bool belongs(json_object* ids, const char* id) {
 static void remove_history(history_file** link) {
   history_file* item = *link;
   *link = item->next;
+  history_styles_free(item->styles);
   fclose(item->file);
   free(item);
 }
@@ -180,7 +183,7 @@ static void close_histories(peer* p) {
   while (p->histories) remove_history(&p->histories);
 }
 
-static int history_page(peer* p, const char* id, bool earlier, json_object* reply, char** out) {
+static int history_page(peer* p, const char* id, bool earlier, bool styled, json_object* reply, char** out) {
   history_file** link = &p->histories;
   while (*link && strcmp((*link)->id, id)) link = &(*link)->next;
   if (!earlier) {
@@ -196,12 +199,13 @@ static int history_page(peer* p, const char* id, bool earlier, json_object* repl
     item->next = *link;
     *link = item;
     if (fcntl(fileno(item->file), F_SETFD, FD_CLOEXEC) < 0) goto failed;
-    int result = run((char*[]){"capture-pane", "-p", "-J", "-t", (char*)id, "-S", "-5000", NULL},
+    int result = run((char*[]){"capture-pane", styled ? "-pe" : "-p", "-J", "-t", (char*)id, "-S", "-5000", NULL},
                      out, NULL, item->file);
     if (result) {
       remove_history(link);
       return result;
     }
+    if (styled && history_decode(&item->file, &item->styles)) goto failed;
     if (fseek(item->file, 0, SEEK_END)) goto failed;
   }
   if (!*link) goto failed;
@@ -223,6 +227,7 @@ static int history_page(peer* p, const char* id, bool earlier, json_object* repl
   if (fseek(file, remaining, SEEK_SET)) goto failed;
   json_object_object_add(reply, "text", json_object_new_string_len(page + skip, (int)(count - skip)));
   json_object_object_add(reply, "earlier", json_object_new_boolean(remaining > 0));
+  history_page_styles((*link)->styles, remaining, page + skip, count - skip, reply);
   if (!remaining) remove_history(link);
   return 0;
 
@@ -263,7 +268,7 @@ static void execute(uv_work_t* work) {
       } else
         result = RUN("rename-window", "-t", (char*)id, (char*)name);
     } else if (!strcmp(op, "earlier") || (!strcmp(op, "capture") && number(j->request, "paged"))) {
-      result = history_page(j->client, id, !strcmp(op, "earlier"), reply, &out);
+      result = history_page(j->client, id, !strcmp(op, "earlier"), number(j->request, "styled"), reply, &out);
     } else if (!strcmp(op, "capture")) {
       result = RUN("capture-pane", "-p", "-J", "-t", (char*)id, "-S", "-5000");
       if (!result) json_object_object_add(reply, "text", json_object_new_string(out));

@@ -330,11 +330,11 @@ async function connect() {
                 if (state.text !== undefined) {
                     const previousHeight = historyScroll.scrollHeight;
                     const previousTop = historyScroll.scrollTop;
+                    const anchor = flight.op === 'earlier' ? firstVisibleCharacter() : undefined;
+                    const before = anchor?.getBoundingClientRect().top;
                     earlier.hidden = !state.earlier;
                     copy.textContent = state.earlier ? 'Copy loaded' : 'Copy all';
                     if (flight.op === 'earlier') {
-                        const anchor = firstVisibleCharacter();
-                        const before = anchor?.getBoundingClientRect().top;
                         output.prepend(renderHistory(state.text, state.styles));
                         fitReader(true);
                         if (anchor && before !== undefined)

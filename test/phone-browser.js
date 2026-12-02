@@ -441,12 +441,14 @@ let browser;
         scroll.scrollTop=200;
         const r=scroll.getBoundingClientRect();
         const range=document.caretRangeFromPoint(r.left+2,r.top+2);
+        range.setEnd(range.startContainer,Math.min(range.startOffset+1,range.startContainer.length));
         window.readingRange=range;
         document.querySelector('#earlier').click();
         return range.getBoundingClientRect().top;
     });
     await phone.waitForFunction(()=>document.querySelector('#output').textContent.includes('PAGE-0001'));
-    assert.ok(Math.abs(await phone.evaluate(()=>window.readingRange.getBoundingClientRect().top)-position)<=2);
+    const restoredTop = await phone.evaluate(()=>window.readingRange.getBoundingClientRect().top);
+    assert.ok(Math.abs(restoredTop-position)<=2,`Position after loading earlier: ${restoredTop}, before: ${position}`);
     assert.equal(await phone.locator('#copy').textContent(),'Copy all');
     await phone.locator('#read-close').tap();
 

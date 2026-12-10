@@ -65,8 +65,18 @@ async function manage(phone, cols, rows) {
     await phone('select', {id:first});
     state = await desktop('state'); assert.equal(state.tabs.find(t=>t.active).id,first);
     state = await phone('insert', {id:second,text:'echo TTYP_DRAFT'}); assert.ok(!state.error);
-    state = await phone('capture', {id:second}); assert.match(state.text,/TTYP_DRAFT/);
+    state = await phone('capture', {id:second}); assert.match(state.text,/echo TTYP_DRAFT/);
+    assert.ok(!state.text.split('\n').includes('TTYP_DRAFT'));
     state = await phone('capture', {id:first}); assert.doesNotMatch(state.text,/TTYP_DRAFT/);
+    execFileSync('tmux',['-L',socketName,'send-keys','-t',second,'C-u']);
+    state = await phone('insert-run', {id:second,text:"printf '%s%s\\n' TTYP_ DRAFT_RUN"}); assert.ok(!state.error);
+    for(let i=0;i<50;i++) {
+        state = await phone('capture', {id:second});
+        if(state.text.split('\n').includes('TTYP_DRAFT_RUN')) break;
+        await delay(100);
+    }
+    assert.ok(state.text.split('\n').includes('TTYP_DRAFT_RUN'));
+    state = await phone('capture', {id:first}); assert.doesNotMatch(state.text,/TTYP_DRAFT_RUN/);
     state = await phone('close', {id:'@999999'}); assert.ok(state.error);
     for(const ws of sockets)ws.close(); await delay(200);
     server.kill('SIGTERM'); await once(server,'exit');

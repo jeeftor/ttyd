@@ -272,12 +272,16 @@ static void execute(uv_work_t* work) {
     } else if (!strcmp(op, "capture")) {
       result = RUN("capture-pane", "-p", "-J", "-t", (char*)id, "-S", "-5000");
       if (!result) json_object_object_add(reply, "text", json_object_new_string(out));
-    } else if (!strcmp(op, "insert")) {
+    } else if (!strcmp(op, "insert") || !strcmp(op, "insert-run")) {
       result = run((char*[]){"load-buffer", "-b", "ttyp-compose", "-", NULL}, &out, str(j->request, "text"), NULL);
       if (!result) {
         free(out);
         out = NULL;
-        result = RUN("paste-buffer", "-d", "-p", "-b", "ttyp-compose", "-t", (char*)id);
+        if (!strcmp(op, "insert-run"))
+          result = RUN("paste-buffer", "-d", "-p", "-b", "ttyp-compose", "-t", (char*)id, ";", "send-keys",
+                       "-t", (char*)id, "Enter");
+        else
+          result = RUN("paste-buffer", "-d", "-p", "-b", "ttyp-compose", "-t", (char*)id);
       }
     } else {
       result = -1;

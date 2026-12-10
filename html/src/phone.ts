@@ -11,7 +11,7 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <div id="terminal-area"><button id="restore-controls" aria-label="Restore terminal controls" title="Restore terminal controls" hidden>⋯</button><section id="screen"><div id="terminal"></div></section>
 <section id="key-tray" aria-label="Terminal keys" hidden><div id="keys"></div>
 <button id="extra" aria-controls="more" aria-expanded="false">More keys</button><div id="more" hidden></div></section></div>
-<section id="composer" hidden><label for="draft">Prompt draft</label><textarea id="draft" autocapitalize="off" spellcheck="false" placeholder="Compose or dictate a prompt…"></textarea><div class="actions"><button id="insert">Insert into terminal</button><button id="dismiss">Hide draft</button></div></section>
+<section id="composer" hidden><label for="draft">Prompt draft</label><textarea id="draft" autocapitalize="off" spellcheck="false" placeholder="Compose or dictate a prompt…"></textarea><div class="actions"><button id="insert">Insert into terminal</button><button id="insert-run">Insert &amp; Run</button><button id="dismiss">Hide draft</button></div></section>
 <footer aria-label="Terminal controls">
 <button id="keyboard"><span class="keyboard-icon" aria-hidden="true"></span>Keyboard</button>
 <button id="compose"><span aria-hidden="true">✎</span>Compose</button>
@@ -88,6 +88,7 @@ let tabs: { id: string; name: string; active: boolean }[] = [];
 const drafts = new Map<string, string>();
 const draft = element<HTMLTextAreaElement>('draft');
 const insert = element<HTMLButtonElement>('insert');
+const insertRun = element<HTMLButtonElement>('insert-run');
 const copy = element<HTMLButtonElement>('copy');
 const copyStatus = element('copy-status');
 const dialog = element<HTMLDialogElement>('reader');
@@ -295,7 +296,7 @@ async function connect() {
                             : 'Connecting to terminal…'
                         : 'No terminals. Tap + to open a shell.')
             );
-            if (flight?.op === 'insert' && !state.error) {
+            if ((flight?.op === 'insert' || flight?.op === 'insert-run') && !state.error) {
                 const id = String(flight.fields.id);
                 if (drafts.get(id) === flight.fields.text) drafts.delete(id);
                 if (draftId === id && draft.value === flight.fields.text) draft.value = '';
@@ -625,8 +626,12 @@ function updateInsert() {
     const target = tabs.find(tab => tab.id === draftId);
     const label = target ? `Insert into “${target.name}”` : 'Tab unavailable';
     if (insert.textContent !== label) insert.textContent = label;
-    const pending = [flight, ...queue].some(action => action?.op === 'insert' && action.fields.id === draftId);
-    insert.disabled = !target || !draft.value || pending || management?.readyState !== WebSocket.OPEN;
+    const pending = [flight, ...queue].some(
+        action => (action?.op === 'insert' || action?.op === 'insert-run') && action.fields.id === draftId
+    );
+    const disabled = !target || !draft.value || pending || management?.readyState !== WebSocket.OPEN;
+    insert.disabled = disabled;
+    insertRun.disabled = disabled;
 }
 draft.oninput = () => {
     drafts.set(draftId, draft.value);
@@ -636,9 +641,11 @@ element('dismiss').onclick = () => {
     element('composer').hidden = true;
     layout();
 };
-insert.onclick = () => {
-    if (request('insert', { id: draftId, text: draft.value })) updateInsert();
-};
+function submitDraft(op: 'insert' | 'insert-run') {
+    if (request(op, { id: draftId, text: draft.value })) updateInsert();
+}
+insert.onclick = () => submitDraft('insert');
+insertRun.onclick = () => submitDraft('insert-run');
 const findBar = element('find-bar');
 const query = element<HTMLInputElement>('find-query');
 const searchEarlier = element<HTMLButtonElement>('find-earlier');

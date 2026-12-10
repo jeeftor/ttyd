@@ -57,10 +57,12 @@ add the new clip and verify it before removing the old one.
 - Tap Ctrl and type one letter to send a Ctrl shortcut. Tap Ctrl again to
   cancel. Ctrl+C is always available as its own key. Hold ↑ or ↓ to repeat.
 - Compose opens a native text editor suitable for paste and iPhone dictation.
-  The Insert button names the original tab, even after you switch tabs. It
-  waits for acknowledgment before allowing another insert and preserves the draft
-  on failure. Inserting does not press Enter. The
-  application controls bracketed-paste behavior; press Enter separately to submit.
+  **Insert** pastes the draft so you can review or edit it in the terminal.
+  **Insert & Run** pastes the draft and sends Enter after the paste. Both
+  actions use the tab named on the Insert button, even after you switch tabs.
+  The buttons wait for acknowledgment and preserve the draft on failure.
+  **Hide draft** saves your draft for when you reopen Compose in that tab.
+  The terminal application controls bracketed-paste behavior and how Enter is handled.
 - Drafts are kept per window in browser memory while the page is open. Reloading
   discards drafts. A dropped terminal connection shows a reconnect message until
   terminal output resumes. Returning to the app or getting back online checks the

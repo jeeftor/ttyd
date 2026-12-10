@@ -54,12 +54,16 @@ add the new clip and verify it before removing the old one.
   Esc, Tab, Shift+Tab, Ctrl+C, arrows, and Enter. The tray stays open between
   presses, works with your keyboard up or down, and leaves the terminal grid
   the same size. Tap More keys for other Ctrl combinations and navigation.
+  With the phone keyboard open, the tab strip tucks away and the toolbar shows
+  **Hide keyboard**, **Compose**, and **Keys**. Close the keyboard to restore the full controls.
 - Tap Ctrl and type one letter to send a Ctrl shortcut. Tap Ctrl again to
   cancel. Ctrl+C is always available as its own key. Hold ↑ or ↓ to repeat.
-- Compose opens a native text editor suitable for paste and iPhone dictation.
+- Compose opens a small editor over the terminal for paste and iPhone dictation.
+  Tap **Expand** for a longer draft or **Collapse** to see more of the terminal.
+  Changing the editor's height leaves the shared terminal grid alone.
   **Insert** pastes the draft so you can review or edit it in the terminal.
   **Insert & Run** pastes the draft and sends Enter after the paste. Both
-  actions use the tab named on the Insert button, even after you switch tabs.
+  actions use the tab named above the draft, even after you switch tabs.
   The buttons wait for acknowledgment and preserve the draft on failure.
   **Hide draft** saves your draft for when you reopen Compose in that tab.
   The terminal application controls bracketed-paste behavior and how Enter is handled.
@@ -97,8 +101,9 @@ add the new clip and verify it before removing the old one.
   foreground and background colors and common text attributes. Copy and search
   use the visible plain text. Pinch in **Read / copy** to set a
   separate reading size and keep your place. Tap **Fit width** to return to automatic sizing. **Jump to live** returns to your
-  original terminal size and grid. Your browser remembers both sizes, each
-  adjustable from 6 to 20 px in 2 px steps. Closing a tab terminates its
+  original terminal size and grid. Your browser remembers the reader size and
+  separate live text sizes for portrait and landscape on your phone. Each size
+  is adjustable from 6 to 20 px in 2 px steps. Closing a tab terminates its
   applications. Closing the browser only detaches.
 - Choose **Focus mode** in the ⋯ menu to hide the controls. Tap the terminal to
   type, swipe down for history, or tap **⋯** at the top right to restore the

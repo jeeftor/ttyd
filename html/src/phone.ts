@@ -10,10 +10,10 @@ root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button i
 <a id="signin" target="_blank" rel="noopener" hidden>Sign in again</a>
 <div id="terminal-area"><button id="restore-controls" aria-label="Restore terminal controls" title="Restore terminal controls" hidden>⋯</button><section id="screen"><div id="terminal"></div></section>
 <section id="key-tray" aria-label="Terminal keys" hidden><div id="keys"></div>
-<button id="extra" aria-controls="more" aria-expanded="false">More keys</button><div id="more" hidden></div></section></div>
-<section id="composer" hidden><label for="draft">Prompt draft</label><textarea id="draft" autocapitalize="off" spellcheck="false" placeholder="Compose or dictate a prompt…"></textarea><div class="actions"><button id="insert">Insert into terminal</button><button id="insert-run">Insert &amp; Run</button><button id="dismiss">Hide draft</button></div></section>
+<button id="extra" aria-controls="more" aria-expanded="false">More keys</button><div id="more" hidden></div></section>
+<section id="composer" hidden><div class="composer-heading"><label id="draft-label" for="draft">Prompt draft</label><button id="expand-draft" aria-controls="draft" aria-expanded="false">Expand</button></div><textarea id="draft" autocapitalize="off" spellcheck="false" placeholder="Compose or dictate a prompt…"></textarea><div class="actions"><button id="insert">Insert</button><button id="insert-run">Insert &amp; Run</button><button id="dismiss">Hide draft</button></div></section></div>
 <footer aria-label="Terminal controls">
-<button id="keyboard"><span class="keyboard-icon" aria-hidden="true"></span>Keyboard</button>
+<button id="keyboard"><span class="keyboard-icon" aria-hidden="true"></span><span id="keyboard-label">Keyboard</span></button>
 <button id="compose"><span aria-hidden="true">✎</span>Compose</button>
 <button id="read"><span aria-hidden="true">▤</span>Read / copy</button>
 <button id="toggle-keys" aria-controls="key-tray" aria-expanded="false"><span class="key-icon" aria-hidden="true">•••</span>Keys</button>
@@ -33,6 +33,12 @@ const compactControls = element<HTMLInputElement>('compact-controls');
 const textSize = element<HTMLSelectElement>('text-size');
 const compactPreference = 'ttyp.compact-controls';
 const textSizePreference = 'ttyp.text-size';
+const landscape = matchMedia('(orientation: landscape)');
+const phone = navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 768;
+const defaultTextSize = textSize.value;
+function textSizeKey() {
+    return phone && landscape.matches ? `${textSizePreference}.landscape` : textSizePreference;
+}
 const readerSizePreference = 'ttyp.reader-text-size';
 let readerSize: string | undefined;
 function savedTextSize(key: string) {
@@ -41,7 +47,7 @@ function savedTextSize(key: string) {
 }
 try {
     compactControls.checked = localStorage.getItem(compactPreference) === 'true';
-    textSize.value = savedTextSize(textSizePreference) ?? textSize.value;
+    textSize.value = savedTextSize(textSizeKey()) ?? savedTextSize(textSizePreference) ?? defaultTextSize;
     readerSize = savedTextSize(readerSizePreference);
     if (readerSize) root.style.setProperty('--reader-font-size', `${readerSize}px`);
 } catch {
@@ -63,7 +69,6 @@ term.loadAddon(fit);
 term.open(element('terminal'));
 const path = location.pathname.replace(/\/+$/, '');
 const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}/ws`;
-const phone = navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 768;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 let management: WebSocket | undefined;
@@ -87,6 +92,9 @@ let lastResponse = Date.now();
 let tabs: { id: string; name: string; active: boolean }[] = [];
 const drafts = new Map<string, string>();
 const draft = element<HTMLTextAreaElement>('draft');
+const composer = element('composer');
+const draftLabel = element('draft-label');
+const keyboardLabel = element('keyboard-label');
 const insert = element<HTMLButtonElement>('insert');
 const insertRun = element<HTMLButtonElement>('insert-run');
 const copy = element<HTMLButtonElement>('copy');
@@ -124,6 +132,16 @@ function layout() {
     // Pinch zoom magnifies the view without changing the shared tmux grid.
     root.style.height = `${viewport ? Math.round(viewport.height * scale) : innerHeight}px`;
     root.style.top = `${scale === 1 ? viewport?.offsetTop ?? 0 : 0}px`;
+    const keyboardWasOpen = root.classList.contains('keyboard-open');
+    const editing = document.activeElement === term.textarea || document.activeElement === draft;
+    // On phones the keyboard reduces the visual viewport while the layout viewport stays put.
+    const keyboardOpen =
+        !!viewport && phone && scale === 1 && (editing || keyboardWasOpen) && innerHeight - viewport.height > 100;
+    if (keyboardOpen !== keyboardWasOpen) {
+        root.classList.toggle('keyboard-open', keyboardOpen);
+        keyboardLabel.textContent = keyboardOpen ? 'Hide keyboard' : 'Keyboard';
+        if (keyboardOpen && document.activeElement === term.textarea) term.scrollToBottom();
+    }
     const screen = element('screen');
     const width = screen.clientWidth;
     const height = screen.clientHeight;
@@ -514,7 +532,12 @@ for (const [label, code] of [
     ['Page Down', '\x1b[6~'],
 ])
     key(label, code, 'more');
-element('keyboard').onclick = () => term.focus();
+const keyboard = element('keyboard');
+keyboard.addEventListener('mousedown', event => event.preventDefault());
+keyboard.onclick = () => {
+    if (root.classList.contains('keyboard-open')) (document.activeElement as HTMLElement)?.blur();
+    else term.focus();
+};
 const toggleKeys = element('toggle-keys');
 const keyTray = element('key-tray');
 const extraKeys = element('extra');
@@ -526,6 +549,10 @@ function showMoreKeys(show: boolean) {
 }
 toggleKeys.onclick = () => {
     const show = keyTray.hidden;
+    if (show && !composer.hidden) {
+        if (document.activeElement === draft) term.focus();
+        composer.hidden = true;
+    }
     keyTray.hidden = !show;
     toggleKeys.setAttribute('aria-expanded', String(show));
     if (!show) {
@@ -553,12 +580,12 @@ function updateSizeButtons() {
     smaller.disabled = textSize.selectedIndex === 0;
     larger.disabled = textSize.selectedIndex === textSize.length - 1;
 }
-function applyTextSize() {
+function applyTextSize(remember = true) {
     updateSizeButtons();
     term.options.fontSize = Number(textSize.value);
     root.style.setProperty('--terminal-font-size', `${textSize.value}px`);
     layout();
-    savePreference(textSizePreference, textSize.value);
+    if (remember) savePreference(textSizeKey(), textSize.value);
 }
 function selectSize(index: number) {
     if (index === textSize.selectedIndex) return;
@@ -566,7 +593,17 @@ function selectSize(index: number) {
     applyTextSize();
 }
 updateSizeButtons();
-textSize.onchange = applyTextSize;
+textSize.onchange = () => applyTextSize();
+if (phone) {
+    landscape.addEventListener('change', () => {
+        try {
+            textSize.value = savedTextSize(textSizeKey()) ?? savedTextSize(textSizePreference) ?? defaultTextSize;
+        } catch {
+            return;
+        }
+        applyTextSize(false);
+    });
+}
 smaller.onclick = () => selectSize(textSize.selectedIndex - 1);
 larger.onclick = () => selectSize(textSize.selectedIndex + 1);
 element('fit-columns').onclick = () => {
@@ -615,17 +652,28 @@ element('close-tab').onclick = () => {
 };
 element('compose').onclick = () => {
     if (!active) return;
+    if (!composer.hidden) {
+        draft.focus();
+        return;
+    }
+    if (!keyTray.hidden) toggleKeys.click();
     draftId = active;
     draft.value = drafts.get(draftId) ?? '';
-    element('composer').hidden = false;
-    layout();
+    composer.hidden = false;
     updateInsert();
     draft.focus();
 };
+const expandDraft = element('expand-draft');
+expandDraft.addEventListener('mousedown', event => event.preventDefault());
+expandDraft.onclick = () => {
+    const expanded = composer.classList.toggle('expanded');
+    expandDraft.textContent = expanded ? 'Collapse' : 'Expand';
+    expandDraft.setAttribute('aria-expanded', String(expanded));
+};
 function updateInsert() {
     const target = tabs.find(tab => tab.id === draftId);
-    const label = target ? `Insert into “${target.name}”` : 'Tab unavailable';
-    if (insert.textContent !== label) insert.textContent = label;
+    const label = target ? `Draft for “${target.name}”` : 'Tab unavailable';
+    if (draftLabel.textContent !== label) draftLabel.textContent = label;
     const pending = [flight, ...queue].some(
         action => (action?.op === 'insert' || action?.op === 'insert-run') && action.fields.id === draftId
     );
@@ -638,8 +686,7 @@ draft.oninput = () => {
     updateInsert();
 };
 element('dismiss').onclick = () => {
-    element('composer').hidden = true;
-    layout();
+    composer.hidden = true;
 };
 function submitDraft(op: 'insert' | 'insert-run') {
     if (request(op, { id: draftId, text: draft.value })) updateInsert();

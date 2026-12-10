@@ -69,6 +69,7 @@ nav {
 #enter-focus, #fit-columns { width: 100%; margin-bottom: 6px; }
 #terminal-area { flex: 1; min-height: 50px; position: relative; }
 #screen { touch-action: pan-x pan-y; height: 100%; overflow: auto; overscroll-behavior-y: contain; background: var(--terminal); }
+#terminal .xterm-helper-textarea { font-size: 16px; }
 
 footer {
   display: grid;
@@ -91,6 +92,7 @@ footer button {
   white-space: nowrap;
 }
 footer button span { height: 17px; font-size: 18px; line-height: 17px; color: var(--text); }
+#keyboard-label { height: auto; color: inherit; font: inherit; }
 footer button[aria-expanded='true'] span { color: inherit; }
 footer button .keyboard-icon {
   position: relative;
@@ -140,15 +142,35 @@ footer button .key-icon {
 #more { display: flex; flex-wrap: wrap; gap: 4px; max-height: 120px; overflow: auto; }
 #more button { font-size: 13px; }
 
+.keyboard-open nav, .keyboard-open #read, .keyboard-open footer span[aria-hidden='true'] { display: none; }
+.keyboard-open footer { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .actions button { flex: 1; white-space: nowrap; }
-#composer { max-height: 60%; overflow: auto; padding: 8px; background: var(--surface); border-radius: 16px 16px 0 0; }
+#composer {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  overflow: auto;
+  padding: 8px;
+  background: var(--surface);
+  border-radius: 16px 16px 0 0;
+}
+#composer.expanded { height: min(100%, 26rem); }
+.composer-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
 #composer label { color: var(--muted); font-size: 13px; }
+#expand-draft { min-height: 36px; }
+#composer .actions { flex-shrink: 0; }
 #draft {
   display: block;
   width: 100%;
-  height: 100px;
-  max-height: 25vh;
+  height: 76px;
+  min-height: 32px;
+  flex: 0 1 auto;
+  resize: none;
   margin: 4px 0 8px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -157,6 +179,7 @@ footer button .key-icon {
   color: var(--text);
   font: 16px system-ui, sans-serif;
 }
+#composer.expanded #draft { flex-grow: 1; }
 #draft:focus-visible { outline: 1px solid var(--accent); }
 #insert, #read-close, #menu-done { color: var(--accent); background: var(--selected); }
 #close-tab { color: #ffb7b7; }
@@ -182,7 +205,6 @@ dialog .actions { position: sticky; top: -12px; padding: 4px 0; background: var(
 #find-result { font-size: 13px; color: var(--muted); }
 #output mark { color: var(--terminal); background: var(--accent); }
 #reader .actions { position: static; flex-shrink: 0; }
-#insert { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #history-scroll { overflow-anchor: none; touch-action: pan-x pan-y; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .terminal-info { display: flex; gap: 4px 12px; flex-wrap: wrap; justify-content: space-between; margin: 4px 0 10px; color: var(--muted); font-size: 13px; }
 .setting {

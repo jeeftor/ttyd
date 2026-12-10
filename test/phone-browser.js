@@ -15,6 +15,8 @@ let browser;
     const context = await browser.newContext({viewport:{width:390,height:844},screen:{width:390,height:844},isMobile:true,hasTouch:true});
     const phone = await context.newPage();
     await phone.addInitScript(()=>{
+        // Headless WebKit on macOS still reports zero touch points for a touch context.
+        if (!navigator.maxTouchPoints) Object.defineProperty(navigator,'maxTouchPoints',{value:1});
         window.testSockets=[];
         window.WebSocket=class extends WebSocket {
             constructor(...args) { super(...args); window.testSockets.push(this); }
@@ -119,7 +121,15 @@ let browser;
     await phone.locator('#compose').click();
     await phone.locator('#draft').fill('echo phone-browser-heck');
     const destination = await originalTab.textContent();
-    assert.equal(await phone.locator('#insert').textContent(),`Insert into “${destination}”`);
+    assert.equal(await phone.locator('#draft-label').textContent(),`Draft for “${destination}”`);
+    const shortDraft = await phone.locator('#draft').boundingBox();
+    await phone.getByRole('button',{name:'Expand',exact:true}).tap();
+    assert.ok((await phone.locator('#draft').boundingBox()).height>shortDraft.height);
+    await management.waitForEvent('framereceived',{predicate:isState});
+    assert.equal(await grid(),initialGrid);
+    assert.deepEqual(await phone.locator('#screen').boundingBox(),screen);
+    await phone.getByRole('button',{name:'Collapse',exact:true}).tap();
+    assert.equal((await phone.locator('#draft').boundingBox()).height,shortDraft.height);
     assert.equal(await phone.locator('#insert').evaluate(button=>{
         button.click();
         button.click();
@@ -282,7 +292,7 @@ let browser;
     await phone.locator('#draft').fill('draft for second tab');
     await desktop.locator('#tabs button').first().click();
     await phone.waitForFunction(()=>document.querySelector('#tabs button').getAttribute('aria-pressed')==='true');
-    assert.equal(await phone.locator('#insert').textContent(),'Insert into “Phone test”');
+    assert.equal(await phone.locator('#draft-label').textContent(),'Draft for “Phone test”');
     await phone.locator('#dismiss').tap();
     const draftTab = phone.locator('#tabs').getByRole('button',{name:'Phone test',exact:true});
     await draftTab.tap();
@@ -320,6 +330,33 @@ let browser;
         assert.ok(control.width>=44 && control.height>=44);
         assert.ok(control.left>=0 && control.right<=320);
     }
+    await phone.locator('#compose').tap();
+    await phone.locator('#draft').focus();
+    await phone.evaluate(()=>{
+        Object.defineProperties(visualViewport,{
+            height:{configurable:true,value:innerHeight-150},
+            scale:{configurable:true,value:1},
+            offsetTop:{configurable:true,value:0}
+        });
+        visualViewport.dispatchEvent(new Event('resize'));
+    });
+    assert.equal(await phone.locator('nav').isVisible(),false);
+    assert.equal(await phone.locator('#read').isVisible(),false);
+    await phone.getByRole('button',{name:'Expand',exact:true}).tap();
+    for(const id of ['insert','insert-run','dismiss']) {
+        const action = await phone.locator(`#${id}`).boundingBox();
+        assert.ok(action.y+action.height<=270 && action.x+action.width<=320);
+    }
+    await phone.getByRole('button',{name:'Hide keyboard',exact:true}).tap();
+    assert.equal(await phone.locator('#draft').evaluate(el=>document.activeElement===el),false);
+    await phone.evaluate(()=>{
+        delete visualViewport.height;
+        delete visualViewport.scale;
+        delete visualViewport.offsetTop;
+        visualViewport.dispatchEvent(new Event('resize'));
+    });
+    assert.equal(await phone.locator('nav').isVisible(),true);
+    await phone.locator('#dismiss').tap();
     await keys.tap();
     await phone.getByRole('button',{name:'More keys',exact:true}).tap();
     const trayBounds = await tray.boundingBox();
@@ -371,6 +408,7 @@ let browser;
     assert.equal(Number(await textSize.inputValue()),fittedSize+2);
     await phone.waitForFunction(()=>Number(document.querySelector('#grid').textContent.split(' × ')[0])<80);
     await phone.setViewportSize({width:320,height:420});
+    await phone.waitForFunction(()=>document.querySelector('#text-size').value==='6');
     await textSize.selectOption('18');
     await larger.tap();
     assert.equal(await larger.isDisabled(),true);
@@ -396,6 +434,14 @@ let browser;
     const restore = phone.getByRole('button',{name:'Restore terminal controls'});
     await restore.tap();
     assert.equal(await phone.locator('footer').isVisible(),true);
+    await phone.waitForFunction(size=>Number(document.querySelector('#text-size').value)===size,fittedSize+2);
+    await phone.locator('#menu').tap();
+    await textSize.selectOption('16');
+    await phone.getByRole('button',{name:'Done',exact:true}).tap();
+    await phone.setViewportSize({width:320,height:420});
+    await phone.waitForFunction(()=>document.querySelector('#text-size').value==='18');
+    await phone.setViewportSize({width:600,height:320});
+    await phone.waitForFunction(()=>document.querySelector('#text-size').value==='16');
     await phone.setViewportSize({width:320,height:420});
     await phone.locator('#menu').tap();
     await phone.getByRole('button',{name:'Focus mode',exact:true}).tap();
@@ -505,7 +551,7 @@ let browser;
     const narrowFont = parseFloat(await font('#output'));
     await phone.setViewportSize({width:580,height:420});
     await phone.waitForFunction(before=>parseFloat(getComputedStyle(document.querySelector('#output')).fontSize)>before,narrowFont);
-    assert.equal(await font('.xterm-rows'),'14px');
+    await phone.waitForFunction(()=>getComputedStyle(document.querySelector('.xterm-rows')).fontSize==='16px');
     await phone.locator('#read-close').tap();
 
     await phone.route('**/token',route=>route.fulfill({contentType:'text/html',body:'<p>Gateway sign in</p>'}));
@@ -516,7 +562,7 @@ let browser;
     await phone.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     await phone.waitForFunction(()=>document.querySelector('#signin').hidden && document.querySelector('#status').textContent==='');
     assert.deepEqual(errors,[]);
-    console.log('PASS: text size, compact controls, swipe history, phone menu, Ctrl modifier, arrow repeat, key tray, compose/submit/read, tabs, mirroring, reduced viewport');
+    console.log('PASS: orientation text sizes, keyboard layout, expandable composer, history, shortcuts, tabs, mirroring');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
     await browser?.close();server.kill('SIGTERM');
     try{execFileSync('tmux',['-L',socket,'kill-server'],{stdio:'ignore'});}catch{}

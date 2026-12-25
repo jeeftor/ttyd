@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +42,17 @@ typedef struct {
   char* reply;
   int cols, rows;
 } job;
+
+#define REQUEST_CACHE_SIZE 64
+#define REQUEST_CACHE_AGE_MS (15ULL * 60 * 1000)
+typedef struct {
+  char id[81];
+  char op[16];
+  uint64_t time;
+  uint64_t text_hash;
+} request_echo;
+static request_echo request_cache[REQUEST_CACHE_SIZE];
+static size_t request_cache_position;
 
 /* Each invocation has an argv boundary and runs off the websocket event loop. */
 static int run(char** args, char** output, const char* input, FILE* capture) {
@@ -135,7 +147,13 @@ int phone_setup(void) {
   free(out);
   RUN("set-option", "-t", phone_session, "history-limit", "5000");
   free(out);
+  RUN("set-option", "-w", "-g", "monitor-activity", "on");
+  free(out);
+  RUN("set-option", "-w", "-g", "monitor-bell", "on");
+  free(out);
   RUN("set-option", "-w", "-t", phone_session, "window-size", "manual");
+  free(out);
+  RUN("set-option", "-w", "-g", "remain-on-exit", "on");
   free(out);
   for (int i = 0; i < server->argc; i++) free(server->argv[i]);
   free(server->argv);
@@ -154,6 +172,53 @@ static const char* str(json_object* o, const char* key) {
 static int number(json_object* o, const char* key) {
   json_object* v = NULL;
   return json_object_object_get_ex(o, key, &v) ? json_object_get_int(v) : 0;
+}
+static bool request_id_ok(const char* id) {
+  size_t length = strlen(id);
+  if (length < 8 || length > 80) return false;
+  for (; *id; id++)
+    if (!isalnum((unsigned char)*id) && *id != '-' && *id != '_') return false;
+  return true;
+}
+static uint64_t text_hash(const char* text) {
+  uint64_t hash = 1469598103934665603ULL;
+  for (const unsigned char* c = (const unsigned char*)text; *c; c++) {
+    hash ^= *c;
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+static bool repeated_request(const char* op, const char* id, const char* text) {
+  if (!request_id_ok(id)) return false;
+  uint64_t now = uv_hrtime() / 1000000, hash = text_hash(text);
+  for (size_t i = 0; i < REQUEST_CACHE_SIZE; i++)
+    if (!strcmp(request_cache[i].id, id) && !strcmp(request_cache[i].op, op) && request_cache[i].text_hash == hash &&
+        now - request_cache[i].time < REQUEST_CACHE_AGE_MS)
+      return true;
+  return false;
+}
+static void remember_request(const char* op, const char* id, const char* text) {
+  if (!request_id_ok(id) || strlen(op) >= sizeof(request_cache[0].op)) return;
+  request_echo* item = &request_cache[request_cache_position];
+  snprintf(item->id, sizeof(item->id), "%s", id);
+  snprintf(item->op, sizeof(item->op), "%s", op);
+  item->time = uv_hrtime() / 1000000;
+  item->text_hash = text_hash(text);
+  request_cache_position = (request_cache_position + 1) % REQUEST_CACHE_SIZE;
+}
+#define FIELD_SEPARATOR "\\037TTYP\\037"
+static char* next_field(char** cursor) {
+  char* start = *cursor;
+  if (!start) return (char*)"";
+  char* end = strstr(start, FIELD_SEPARATOR);
+  if (end) {
+    *end = 0;
+    *cursor = end + sizeof(FIELD_SEPARATOR) - 1;
+  } else {
+    start[strcspn(start, "\r\n")] = 0;
+    *cursor = NULL;
+  }
+  return start;
 }
 static json_object* windows(void) {
   char* out = NULL;
@@ -241,14 +306,39 @@ failed:
 static void execute(uv_work_t* work) {
   job* j = work->data;
   uv_mutex_lock(&commands);
-  json_object *reply = json_object_new_object(), *ids = windows();
+  json_object *reply = json_object_new_object(), *ids = NULL;
   const char *op = str(j->request, "op"), *id = str(j->request, "id");
   char* out = NULL;
   int result = 0;
+  bool duplicate = false;
+  if (!strcmp(op, "ping")) {
+    json_object_object_add(reply, "pong", json_object_new_boolean(true));
+    json_object_object_add(reply, "version", json_object_new_string(TTYD_VERSION));
+    json_object_object_add(reply, "cols", json_object_new_int(j->cols));
+    json_object_object_add(reply, "rows", json_object_new_int(j->rows));
+    j->reply = strdup(json_object_to_json_string(reply));
+    json_object_put(reply);
+    uv_mutex_unlock(&commands);
+    return;
+  }
+  ids = windows();
   if (!strcmp(op, "create")) {
-    if (json_object_array_length(ids))
-      result = RUN("new-window", "-t", phone_session, "-c", server->cwd ? server->cwd : ".");
-    else
+    if (json_object_array_length(ids)) {
+      const char* cwd = server->cwd ? server->cwd : ".";
+      char* here_path = NULL;
+      if (number(j->request, "here")) {
+        int path_result = RUN("display-message", "-p", "-t", phone_session, "#{pane_current_path}");
+        if (!path_result) {
+          out[strcspn(out, "\r\n")] = 0;
+          if (*out) here_path = strdup(out);
+        }
+        free(out);
+        out = NULL;
+        if (here_path) cwd = here_path;
+      }
+      result = RUN("new-window", "-t", phone_session, "-c", (char*)cwd);
+      free(here_path);
+    } else
       result = new_session(&out);
   } else if (!strcmp(op, "discard-history")) {
     close_histories(j->client);
@@ -260,6 +350,8 @@ static void execute(uv_work_t* work) {
       result = RUN("select-window", "-t", (char*)id);
     else if (!strcmp(op, "close"))
       result = RUN("kill-window", "-t", (char*)id);
+    else if (!strcmp(op, "restart"))
+      result = RUN("respawn-window", "-t", (char*)id);
     else if (!strcmp(op, "rename")) {
       const char* name = str(j->request, "name");
       if (!*name || strlen(name) > 128 || strpbrk(name, "\r\n\t")) {
@@ -270,18 +362,27 @@ static void execute(uv_work_t* work) {
     } else if (!strcmp(op, "earlier") || (!strcmp(op, "capture") && number(j->request, "paged"))) {
       result = history_page(j->client, id, !strcmp(op, "earlier"), number(j->request, "styled"), reply, &out);
     } else if (!strcmp(op, "capture")) {
-      result = RUN("capture-pane", "-p", "-J", "-t", (char*)id, "-S", "-5000");
+      if (number(j->request, "visible"))
+        result = RUN("capture-pane", "-p", "-J", "-t", (char*)id);
+      else
+        result = RUN("capture-pane", "-p", "-J", "-t", (char*)id, "-S", "-5000");
       if (!result) json_object_object_add(reply, "text", json_object_new_string(out));
     } else if (!strcmp(op, "insert") || !strcmp(op, "insert-run")) {
-      result = run((char*[]){"load-buffer", "-b", "ttyp-compose", "-", NULL}, &out, str(j->request, "text"), NULL);
-      if (!result) {
-        free(out);
-        out = NULL;
-        if (!strcmp(op, "insert-run"))
-          result = RUN("paste-buffer", "-d", "-p", "-b", "ttyp-compose", "-t", (char*)id, ";", "send-keys",
-                       "-t", (char*)id, "Enter");
-        else
-          result = RUN("paste-buffer", "-d", "-p", "-b", "ttyp-compose", "-t", (char*)id);
+      const char* request_id = str(j->request, "requestId");
+      if (repeated_request(op, request_id, str(j->request, "text")))
+        duplicate = true;
+      else {
+        result = run((char*[]){"load-buffer", "-b", "ttyp-compose", "-", NULL}, &out, str(j->request, "text"), NULL);
+        if (!result) {
+          free(out);
+          out = NULL;
+          if (!strcmp(op, "insert-run"))
+            result = RUN("paste-buffer", "-d", "-p", "-b", "ttyp-compose", "-t", (char*)id, ";", "send-keys",
+                         "-t", (char*)id, "Enter");
+          else
+            result = RUN("paste-buffer", "-d", "-p", "-b", "ttyp-compose", "-t", (char*)id);
+          if (!result) remember_request(op, request_id, str(j->request, "text"));
+        }
       }
     } else {
       result = -1;
@@ -289,9 +390,12 @@ static void execute(uv_work_t* work) {
     }
   }
   if (result) json_object_object_add(reply, "error", json_object_new_string(out ? out : "tmux operation failed"));
+  if (duplicate) json_object_object_add(reply, "duplicate", json_object_new_boolean(true));
   free(out);
-  json_object_put(ids);
-  ids = windows();
+  if (!strcmp(op, "create") || !strcmp(op, "close")) {
+    json_object_put(ids);
+    ids = windows();
+  }
   history_file** link = &j->client->histories;
   while (*link) {
     if (belongs(ids, (*link)->id)) link = &(*link)->next;
@@ -302,21 +406,55 @@ static void execute(uv_work_t* work) {
   snprintf(cols, sizeof(cols), "%d", j->cols);
   snprintf(rows, sizeof(rows), "%d", j->rows);
   bool status_visible = false;
+  char* metadata = NULL;
+  if (json_object_array_length(ids)) {
+    RUN("list-windows", "-t", phone_session, "-F",
+        "#{window_id}" FIELD_SEPARATOR "#{window_name}" FIELD_SEPARATOR "#{window_active}" FIELD_SEPARATOR
+        "#{window_width}" FIELD_SEPARATOR "#{window_height}" FIELD_SEPARATOR "#{window-size}" FIELD_SEPARATOR
+        "#{status}" FIELD_SEPARATOR "#{pane_current_command}" FIELD_SEPARATOR "#{pane_current_path}" FIELD_SEPARATOR
+        "#{pane_dead}" FIELD_SEPARATOR "#{pane_dead_status}" FIELD_SEPARATOR "#{window_bell_flag}" FIELD_SEPARATOR
+        "#{window_activity}" FIELD_SEPARATOR "#{window_silence_flag}");
+    metadata = out;
+    out = NULL;
+  }
+  char* metadata_cursor = metadata;
   for (size_t i = 0; i < json_object_array_length(ids); i++) {
     const char* wid = json_object_get_string(json_object_array_get_idx(ids, i));
     json_object* tab = json_object_new_object();
     json_object_object_add(tab, "id", json_object_new_string(wid));
-    RUN("display-message", "-p", "-t", (char*)wid, "#{window_name}");
-    out[strcspn(out, "\r\n")] = 0;
-    json_object_object_add(tab, "name", json_object_new_string(out));
-    free(out);
     int active = 0, width = 0, height = 0;
     char size_mode[16] = {0}, status[16] = {0};
-    RUN("display-message", "-p", "-t", (char*)wid,
-        "#{window_active} #{window_width} #{window_height} #{window-size} #{status}");
-    sscanf(out, "%d %d %d %15s %15s", &active, &width, &height, size_mode, status);
-    free(out);
+    char* line_end = metadata_cursor ? strchr(metadata_cursor, '\n') : NULL;
+    if (line_end) *line_end = 0;
+    char* cursor = metadata_cursor ? metadata_cursor : (char*)"";
+    metadata_cursor = line_end ? line_end + 1 : NULL;
+    const char* row_id = next_field(&cursor);
+    const char* name = next_field(&cursor);
+    if (strcmp(row_id, wid)) {
+      name = "";
+      cursor = (char*)"";
+    }
+    json_object_object_add(tab, "name", json_object_new_string(name));
+    active = atoi(next_field(&cursor));
+    width = atoi(next_field(&cursor));
+    height = atoi(next_field(&cursor));
+    snprintf(size_mode, sizeof(size_mode), "%s", next_field(&cursor));
+    snprintf(status, sizeof(status), "%s", next_field(&cursor));
+    const char* command = next_field(&cursor);
+    const char* path = next_field(&cursor);
+    int dead = atoi(next_field(&cursor));
+    int dead_status = atoi(next_field(&cursor));
+    int bell = atoi(next_field(&cursor));
+    int64_t activity_time = atoll(next_field(&cursor));
+    int silence = atoi(next_field(&cursor));
     json_object_object_add(tab, "active", json_object_new_boolean(active));
+    json_object_object_add(tab, "command", json_object_new_string(command));
+    json_object_object_add(tab, "path", json_object_new_string(path));
+    json_object_object_add(tab, "dead", json_object_new_boolean(dead));
+    json_object_object_add(tab, "deadStatus", json_object_new_int(dead_status));
+    json_object_object_add(tab, "bell", json_object_new_boolean(bell));
+    json_object_object_add(tab, "activityAt", json_object_new_int64(activity_time));
+    json_object_object_add(tab, "silence", json_object_new_boolean(silence));
     status_visible |= status[0] && strcmp(status, "off");
     // tmux redraws the client even when resize-window requests the current size.
     if (width != j->cols || height != j->rows || strcmp(size_mode, "manual")) {
@@ -325,6 +463,7 @@ static void execute(uv_work_t* work) {
     }
     json_object_array_add(tabs, tab);
   }
+  free(metadata);
   if (status_visible) {
     RUN("set-option", "-t", phone_session, "status", "off");
     free(out);

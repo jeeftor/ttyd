@@ -1,5 +1,9 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import { CanvasAddon } from '@xterm/addon-canvas';
+import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import './style/phone.scss';
 import { HistoryStyle, renderHistory, textRanges } from './historyStyle';
@@ -8,30 +12,45 @@ const root = document.createElement('main');
 root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button id="new" aria-label="New tab">+</button><button id="menu" aria-label="Terminal menu" aria-haspopup="dialog">⋯</button></nav>
 <div id="status" role="status">Connecting…</div>
 <a id="signin" target="_blank" rel="noopener" hidden>Sign in again</a>
-<div id="terminal-area"><button id="restore-controls" aria-label="Restore terminal controls" title="Restore terminal controls" hidden>⋯</button><section id="screen"><div id="terminal"></div></section>
+<div id="terminal-area"><button id="restore-controls" aria-label="Restore terminal controls" title="Restore terminal controls" hidden>⋯</button><div id="dead-banner" role="status" aria-live="polite" hidden><span id="dead-message"></span><div class="dead-actions"><button id="restart-tab">Restart</button><button id="close-dead-tab">Close tab</button></div></div><section id="screen"><div id="terminal"></div></section>
 <section id="key-tray" aria-label="Terminal keys" hidden><div id="keys"></div>
-<button id="extra" aria-controls="more" aria-expanded="false">More keys</button><div id="more" hidden></div></section>
-<section id="composer" hidden><div class="composer-heading"><label id="draft-label" for="draft">Prompt draft</label><button id="expand-draft" aria-controls="draft" aria-expanded="false">Expand</button></div><textarea id="draft" autocapitalize="off" spellcheck="false" placeholder="Compose or dictate a prompt…"></textarea><div class="actions"><button id="insert">Insert</button><button id="insert-run">Insert &amp; Run</button><button id="dismiss">Hide draft</button></div></section></div>
+<button id="extra" aria-controls="more" aria-expanded="false">More keys</button><div id="more" hidden></div>
+<button id="snippets-toggle" aria-controls="snippets" aria-expanded="false">Snippets</button><div id="snippets" hidden></div></section>
+<section id="composer" hidden><div class="composer-heading"><label id="draft-label" for="draft">Prompt draft</label><button id="expand-draft" aria-controls="draft" aria-expanded="false">Expand</button></div><textarea id="draft" autocapitalize="off" spellcheck="false" placeholder="Compose or dictate a prompt…"></textarea><div class="actions"><button id="insert">Insert</button><button id="insert-run">Insert &amp; Run</button><button id="prompts">History</button><button id="dismiss">Hide draft</button></div></section></div>
 <footer aria-label="Terminal controls">
 <button id="keyboard"><span class="keyboard-icon" aria-hidden="true"></span><span id="keyboard-label">Keyboard</span></button>
 <button id="compose"><span aria-hidden="true">✎</span>Compose</button>
 <button id="read"><span aria-hidden="true">▤</span>Read / copy</button>
 <button id="toggle-keys" aria-controls="key-tray" aria-expanded="false"><span class="key-icon" aria-hidden="true">•••</span>Keys</button>
 </footer>
-<dialog id="terminal-menu" aria-label="Terminal menu"><div class="terminal-info"><span id="grid"></span><span id="server-version"></span></div>
+<dialog id="terminal-menu" aria-label="Terminal menu"><div class="terminal-info"><span id="grid"></span><span id="server-version"></span></div><div id="tab-details"></div>
 <button id="enter-focus">Focus mode</button>
 <label class="setting"><span>Compact controls</span><input id="compact-controls" type="checkbox"></label>
+<label class="setting"><span>Pin snippets</span><input id="pin-snippets" type="checkbox"></label>
+<label class="setting"><span>Focus in landscape</span><input id="landscape-focus" type="checkbox"></label>
+<label class="setting"><span>Keep screen awake</span><input id="wake-lock" type="checkbox"></label>
 <div class="setting"><label for="text-size">Text size</label><div class="size-controls"><button id="smaller" aria-label="Decrease text size">−</button><select id="text-size"><option value="6">6 px</option><option value="8">8 px</option><option value="10">10 px</option><option value="12">12 px</option><option value="14" selected>14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select><button id="larger" aria-label="Increase text size">+</button></div></div>
+<div class="setting"><label for="renderer">Renderer</label><select id="renderer"><option value="dom" selected>DOM</option><option value="canvas">Canvas</option><option value="webgl">WebGL</option></select></div>
 <button id="fit-columns">Fit 80 columns</button>
+<button id="copy-screen">Copy visible screen</button>
+<button id="new-tab-here">New tab in current directory</button>
 <div class="actions"><button id="rename-tab">Rename tab</button><button id="close-tab">Close tab</button><button id="menu-done">Done</button></div></dialog>
-<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy" disabled>Copy all</button><button id="refresh">Refresh</button><button id="reader-fit" hidden>Fit width</button><button id="find" aria-label="Find in history" aria-expanded="false" aria-controls="find-bar"><span class="find-icon" aria-hidden="true"></span></button></div>
+<dialog id="reader" aria-label="Terminal history"><div class="actions"><button id="read-close">Jump to live</button><button id="copy" disabled>Copy all</button><button id="refresh">Refresh</button><button id="follow" aria-pressed="false">Follow</button><button id="reader-fit" hidden>Fit width</button><button id="find" aria-label="Find in history" aria-expanded="false" aria-controls="find-bar"><span class="find-icon" aria-hidden="true"></span></button></div>
 <section id="find-bar" aria-label="Find in history" hidden><div><input id="find-query" type="search" aria-label="Search history" placeholder="Find in history" autocapitalize="off" spellcheck="false"><button id="find-prev" aria-label="Previous match">↑</button><button id="find-next" aria-label="Next match">↓</button></div><span id="find-result" role="status"></span><button id="find-earlier" hidden>Search earlier</button></section>
-<div id="copy-status" role="status"></div><div id="history-scroll"><button id="earlier" hidden>Load earlier</button><pre id="output"></pre></div></dialog>`;
+<div id="copy-status" role="status"></div><div id="history-scroll"><button id="earlier" hidden>Load earlier</button><pre id="output"></pre></div></dialog>
+<dialog id="prompt-dialog" aria-label="Prompt history"><div class="actions"><button id="clear-prompts">Clear history</button><button id="prompts-done">Done</button></div><div id="prompt-list"></div></dialog>
+<dialog id="snippet-dialog" aria-label="Edit snippets"><p class="snippet-help">Edit snippets as JSON. Modes: run sends the text and Enter, type sends only the text, and draft inserts it into the composer.</p><textarea id="snippet-json" autocapitalize="off" spellcheck="false"></textarea><div id="snippet-error" role="status"></div><div class="actions"><button id="snippet-save">Save</button><button id="snippet-reset">Reset defaults</button><button id="snippet-cancel">Cancel</button></div></dialog>`;
 document.body.append(root);
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const compactControls = element<HTMLInputElement>('compact-controls');
+const pinSnippetsControl = element<HTMLInputElement>('pin-snippets');
+const landscapeFocusControl = element<HTMLInputElement>('landscape-focus');
+const wakeLockControl = element<HTMLInputElement>('wake-lock');
 const textSize = element<HTMLSelectElement>('text-size');
 const compactPreference = 'ttyp.compact-controls';
+const pinSnippetsPreference = 'ttyp.pin-snippets';
+const landscapeFocusPreference = 'ttyp.landscape-focus';
+const wakeLockPreference = 'ttyp.wake-lock';
 const textSizePreference = 'ttyp.text-size';
 const landscape = matchMedia('(orientation: landscape)');
 const phone = navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 768;
@@ -47,6 +66,9 @@ function savedTextSize(key: string) {
 }
 try {
     compactControls.checked = localStorage.getItem(compactPreference) === 'true';
+    pinSnippetsControl.checked = localStorage.getItem(pinSnippetsPreference) === 'true';
+    landscapeFocusControl.checked = localStorage.getItem(landscapeFocusPreference) === 'true';
+    wakeLockControl.checked = localStorage.getItem(wakeLockPreference) === 'true';
     textSize.value = savedTextSize(textSizeKey()) ?? savedTextSize(textSizePreference) ?? defaultTextSize;
     readerSize = savedTextSize(readerSizePreference);
     if (readerSize) root.style.setProperty('--reader-font-size', `${readerSize}px`);
@@ -63,10 +85,71 @@ const term = new Terminal({
     fontFamily: 'TTYD Nerd Font, monospace',
     theme: { background: '#101419', foreground: '#e6edf2', cursor: '#8ce6c8' },
     scrollback: 5000,
+    allowProposedApi: true,
 });
 const fit = new FitAddon();
 term.loadAddon(fit);
+term.loadAddon(new Unicode11Addon());
+term.unicode.activeVersion = '11';
+term.loadAddon(new WebLinksAddon());
 term.open(element('terminal'));
+const rendererSelect = element<HTMLSelectElement>('renderer');
+const rendererPreference = 'ttyp.renderer';
+let canvasRenderer: CanvasAddon | undefined;
+let webglRenderer: WebglAddon | undefined;
+function disposeRenderer(addon: CanvasAddon | WebglAddon | undefined) {
+    try {
+        addon?.dispose();
+    } catch {
+        return;
+    }
+}
+function disposeRenderers() {
+    disposeRenderer(canvasRenderer);
+    canvasRenderer = undefined;
+    disposeRenderer(webglRenderer);
+    webglRenderer = undefined;
+}
+function refreshRenderer() {
+    term.refresh(0, Math.max(0, term.rows - 1));
+    layout();
+}
+function setRenderer(type: string) {
+    disposeRenderers();
+    if (type === 'canvas' || type === 'webgl') {
+        try {
+            if (type === 'canvas') {
+                canvasRenderer = new CanvasAddon();
+                term.loadAddon(canvasRenderer);
+            } else {
+                webglRenderer = new WebglAddon();
+                webglRenderer.onContextLoss(() => {
+                    webglRenderer?.dispose();
+                    webglRenderer = undefined;
+                    rendererSelect.value = 'dom';
+                    savePreference(rendererPreference, 'dom');
+                });
+                term.loadAddon(webglRenderer);
+            }
+        } catch {
+            disposeRenderers();
+            rendererSelect.value = 'dom';
+            savePreference(rendererPreference, 'dom');
+        }
+    }
+    refreshRenderer();
+}
+try {
+    const savedRenderer = localStorage.getItem(rendererPreference);
+    if (savedRenderer && Array.from(rendererSelect.options).some(option => option.value === savedRenderer))
+        rendererSelect.value = savedRenderer;
+} catch {
+    rendererSelect.value = 'dom';
+}
+rendererSelect.onchange = () => {
+    setRenderer(rendererSelect.value);
+    savePreference(rendererPreference, rendererSelect.value);
+};
 const path = location.pathname.replace(/\/+$/, '');
 const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}/ws`;
 const encoder = new TextEncoder();
@@ -79,6 +162,8 @@ signIn.href = location.href;
 let fetching: AbortController | undefined;
 let retryTimer: number | undefined;
 let terminalReady = false;
+let writtenOutput = 0;
+let pendingOutput = 0;
 let active = '';
 let busy = false;
 let retry = 1000;
@@ -89,14 +174,107 @@ let rows = 24;
 let wantedCols = 80;
 let wantedRows = 24;
 let lastResponse = Date.now();
-let tabs: { id: string; name: string; active: boolean }[] = [];
-const drafts = new Map<string, string>();
+let lastFullState = 0;
+let resizeStateTimer: number | undefined;
+const fullStateInterval = 10000;
+const draftsSessionKey = 'ttyp.session.drafts';
+const draftRequestsSessionKey = 'ttyp.session.draft-requests';
+const promptHistorySessionKey = 'ttyp.session.prompt-history';
+const readingSessionKey = 'ttyp.session.reading-places';
+const activitySessionKey = 'ttyp.session.activity-seen';
+function sessionGet<T>(key: string): T | undefined {
+    try {
+        const value = sessionStorage.getItem(key);
+        return value ? (JSON.parse(value) as T) : undefined;
+    } catch {
+        return undefined;
+    }
+}
+function sessionSet(key: string, value: unknown) {
+    try {
+        sessionStorage.setItem(key, JSON.stringify(value));
+    } catch {
+        return;
+    }
+}
+interface TabState {
+    id: string;
+    name: string;
+    active: boolean;
+    command?: string;
+    path?: string;
+    dead?: boolean;
+    deadStatus?: number;
+    bell?: boolean;
+    activityAt?: number;
+    silence?: boolean;
+}
+let tabs: TabState[] = [];
+const seenActivity = new Map<string, number>(
+    Object.entries(sessionGet<Record<string, number>>(activitySessionKey) ?? {}).filter(([, time]) =>
+        Number.isFinite(time)
+    )
+);
+function saveSeenActivity() {
+    sessionSet(activitySessionKey, Object.fromEntries(seenActivity));
+}
+const drafts = new Map<string, string>(Object.entries(sessionGet<Record<string, string>>(draftsSessionKey) ?? {}));
+interface DraftRequest {
+    text: string;
+    id: string;
+}
+const storedDraftRequests = sessionGet<Record<string, DraftRequest>>(draftRequestsSessionKey) ?? {};
+const draftRequests = new Map<string, DraftRequest>(
+    Object.entries(storedDraftRequests).filter(
+        ([, item]) => item && typeof item.text === 'string' && typeof item.id === 'string' && item.id.length >= 8
+    )
+);
+function saveDraftRequests() {
+    sessionSet(draftRequestsSessionKey, Object.fromEntries(draftRequests));
+}
+function submissionRequestId(tab: string, text: string) {
+    const existing = draftRequests.get(tab);
+    if (existing?.text === text) return existing.id;
+    const id =
+        globalThis.crypto?.randomUUID?.() ??
+        `ttyp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    draftRequests.set(tab, { text, id });
+    saveDraftRequests();
+    return id;
+}
 const draft = element<HTMLTextAreaElement>('draft');
 const composer = element('composer');
 const draftLabel = element('draft-label');
 const keyboardLabel = element('keyboard-label');
 const insert = element<HTMLButtonElement>('insert');
 const insertRun = element<HTMLButtonElement>('insert-run');
+const promptDialog = element<HTMLDialogElement>('prompt-dialog');
+const promptList = element('prompt-list');
+interface PromptHistoryItem {
+    text: string;
+    time: number;
+    tab: string;
+}
+let promptHistory = (sessionGet<PromptHistoryItem[]>(promptHistorySessionKey) ?? []).filter(
+    item => item && typeof item.text === 'string' && typeof item.tab === 'string' && Number.isFinite(item.time)
+);
+function saveDrafts() {
+    sessionSet(draftsSessionKey, Object.fromEntries(drafts));
+}
+function savePromptHistory() {
+    let total = 0;
+    promptHistory = promptHistory.filter(item => {
+        total += item.text.length;
+        return total <= 150000;
+    });
+    sessionSet(promptHistorySessionKey, promptHistory.slice(0, 30));
+    promptHistory = promptHistory.slice(0, 30);
+}
+function addPromptHistory(text: string, tab: string) {
+    if (!text || promptHistory[0]?.text === text) return;
+    promptHistory.unshift({ text, time: Date.now(), tab });
+    savePromptHistory();
+}
 const copy = element<HTMLButtonElement>('copy');
 const copyStatus = element('copy-status');
 const dialog = element<HTMLDialogElement>('reader');
@@ -116,8 +294,49 @@ interface ReadingPlace {
     top: number;
     anchor?: { offset: number; inset: number };
 }
-const readingPlaces = new Map<string, ReadingPlace>();
-let readerGeneration = 0;
+function restoreReadingPlaces() {
+    const places = new Map<string, ReadingPlace>();
+    let generation = 0;
+    const stored = sessionGet<Record<string, ReadingPlace>>(readingSessionKey) ?? {};
+    for (const [id, place] of Object.entries(stored)) {
+        if (!place || typeof place.text !== 'string' || !Number.isFinite(place.generation)) continue;
+        generation = Math.max(generation, place.generation);
+        places.set(id, {
+            styles: Array.isArray(place.styles) ? place.styles : undefined,
+            generation: place.generation,
+            text: place.text,
+            pending: false,
+            earlier: false,
+            partial: Boolean(place.partial || place.earlier),
+            top: Number.isFinite(place.top) ? place.top : 0,
+            anchor:
+                place.anchor && Number.isFinite(place.anchor.offset) && Number.isFinite(place.anchor.inset)
+                    ? { offset: place.anchor.offset, inset: place.anchor.inset }
+                    : undefined,
+        });
+    }
+    return { places, generation };
+}
+const restoredReading = restoreReadingPlaces();
+const readingPlaces = restoredReading.places;
+let readerGeneration = restoredReading.generation;
+function saveReadingPlaces() {
+    const stored: Record<string, ReadingPlace> = {};
+    let size = 0;
+    for (const [id, place] of readingPlaces) {
+        if (place.text === undefined || place.text.length > 600000) continue;
+        const copy: ReadingPlace = { ...place, pending: false, earlier: false };
+        let serialized = JSON.stringify(copy);
+        if (serialized.length > 200000 && copy.styles) {
+            copy.styles = undefined;
+            serialized = JSON.stringify(copy);
+        }
+        if (size + serialized.length > 900000) break;
+        size += serialized.length;
+        stored[id] = copy;
+    }
+    sessionSet(readingSessionKey, stored);
+}
 const earlier = element<HTMLButtonElement>('earlier');
 const refresh = element<HTMLButtonElement>('refresh');
 let historyOffset: number | undefined;
@@ -126,7 +345,17 @@ const queue: { op: string; fields: Record<string, unknown> }[] = [];
 let activity = true;
 let stopKeyRepeat: (() => void) | undefined;
 
+function refreshStateSoon() {
+    window.clearTimeout(resizeStateTimer);
+    resizeStateTimer = window.setTimeout(() => {
+        if (management?.readyState !== WebSocket.OPEN) return;
+        if (busy) refreshStateSoon();
+        else request('state');
+    }, 250);
+}
 function layout() {
+    const previousWantedCols = wantedCols;
+    const previousWantedRows = wantedRows;
     const viewport = window.visualViewport;
     const scale = viewport?.scale ?? 1;
     // Pinch zoom magnifies the view without changing the shared tmux grid.
@@ -154,6 +383,7 @@ function layout() {
         wantedCols = Math.max(2, size.cols);
         wantedRows = Math.max(2, size.rows);
     }
+    if (wantedCols !== previousWantedCols || wantedRows !== previousWantedRows) refreshStateSoon();
     const cellWidth = width / Math.max(1, wantedCols);
     const cellHeight = height / Math.max(1, wantedRows);
     container.style.width = `${Math.max(width, cols * cellWidth)}px`;
@@ -173,6 +403,7 @@ function request(op: string, fields: Record<string, unknown> = {}) {
     }
     flight = { op, fields };
     layout();
+    if (op === 'state') window.clearTimeout(resizeStateTimer);
     management.send(
         JSON.stringify({
             op,
@@ -200,6 +431,20 @@ function dimensions() {
     element('grid').textContent = `${cols} × ${rows} · ${phone ? 'Phone' : 'Shared workspace'}`;
     layout();
 }
+function writeTerminal(data: Uint8Array) {
+    writtenOutput += data.length;
+    if (writtenOutput <= 100000) {
+        term.write(data);
+        return;
+    }
+    term.write(data, () => {
+        pendingOutput = Math.max(pendingOutput - 1, 0);
+        if (pendingOutput < 4 && terminal?.readyState === WebSocket.OPEN) terminal.send(encoder.encode('3'));
+    });
+    pendingOutput++;
+    writtenOutput = 0;
+    if (pendingOutput > 10 && terminal?.readyState === WebSocket.OPEN) terminal.send(encoder.encode('2'));
+}
 function connectTerminal() {
     if (terminal || !tabs.length || stopped) return;
     const socket = new WebSocket(url, ['tty']);
@@ -212,7 +457,7 @@ function connectTerminal() {
     socket.onmessage = event => {
         const bytes = new Uint8Array(event.data);
         if (terminal !== socket || bytes[0] !== 48) return;
-        term.write(bytes.subarray(1));
+        writeTerminal(bytes.subarray(1));
         if (!terminalReady) {
             terminalReady = true;
             retry = 1000;
@@ -223,6 +468,8 @@ function connectTerminal() {
         if (terminal !== socket) return;
         terminal = undefined;
         terminalReady = false;
+        writtenOutput = 0;
+        pendingOutput = 0;
         resetKeys();
         if (tabs.length && !stopped) {
             status('Reconnecting…');
@@ -230,7 +477,100 @@ function connectTerminal() {
         }
     };
 }
+let audioContext: AudioContext | undefined;
+let attentionInitialized = false;
+const previousAttention = new Map<string, string>();
+function syncSeenActivity() {
+    let changed = false;
+    for (const id of Array.from(seenActivity.keys())) {
+        if (!tabs.some(tab => tab.id === id)) {
+            seenActivity.delete(id);
+            changed = true;
+        }
+    }
+    for (const tab of tabs) {
+        if (!tab.activityAt) continue;
+        const seen = seenActivity.get(tab.id);
+        if (seen === undefined || (tab.active && tab.activityAt > seen)) {
+            seenActivity.set(tab.id, tab.activityAt);
+            changed = true;
+        }
+    }
+    if (changed) saveSeenActivity();
+}
+function attentionKind(tab: TabState) {
+    if (tab.dead) return 'dead';
+    if (!tab.active && tab.bell) return 'bell';
+    if (!tab.active && tab.activityAt && tab.activityAt > (seenActivity.get(tab.id) ?? 0)) return 'activity';
+    return '';
+}
+function prepareAttentionSound() {
+    try {
+        audioContext ??= new AudioContext();
+        void audioContext.resume();
+    } catch {
+        return;
+    }
+}
+let lastAttentionSound = 0;
+function playAttentionSound() {
+    if (document.hidden || Date.now() - lastAttentionSound < 750) return;
+    lastAttentionSound = Date.now();
+    try {
+        audioContext ??= new AudioContext();
+        void audioContext.resume();
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        oscillator.frequency.value = 880;
+        gain.gain.setValueAtTime(0.035, audioContext.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.16);
+        oscillator.connect(gain).connect(audioContext.destination);
+        oscillator.start();
+        oscillator.stop(audioContext.currentTime + 0.17);
+    } catch {
+        return;
+    }
+}
+function updateAttentionAlerts() {
+    const current = new Map<string, string>();
+    let alert = false;
+    for (const tab of tabs) {
+        const kind = attentionKind(tab);
+        if (!kind) continue;
+        current.set(tab.id, kind);
+        if ((kind === 'bell' || kind === 'dead') && previousAttention.get(tab.id) !== kind) alert = true;
+    }
+    if (alert && attentionInitialized) playAttentionSound();
+    previousAttention.clear();
+    for (const [id, kind] of current) previousAttention.set(id, kind);
+    attentionInitialized = true;
+}
+function openTabMenu(id: string) {
+    menuTab = id;
+    const tab = tabs.find(item => item.id === menuTab);
+    const details = [tab?.command, tab?.path].filter(Boolean).join(' · ');
+    element('tab-details').textContent = details;
+    element<HTMLButtonElement>('rename-tab').disabled = !menuTab;
+    element<HTMLButtonElement>('close-tab').disabled = !menuTab;
+    if (!menu.open) menu.showModal();
+}
+const deadBanner = element('dead-banner');
+const deadMessage = element('dead-message');
+const restartTab = element<HTMLButtonElement>('restart-tab');
+const closeDeadTab = element<HTMLButtonElement>('close-dead-tab');
+let deadBannerTab = '';
+function updateDeadBanner() {
+    const tab = tabs.find(item => item.active && item.dead);
+    deadBannerTab = tab?.id ?? '';
+    deadBanner.hidden = !tab;
+    restartTab.disabled = closeDeadTab.disabled = !tab;
+    if (tab)
+        deadMessage.textContent = tab.deadStatus
+            ? `Process exited with status ${tab.deadStatus}.`
+            : 'Process exited cleanly.';
+}
 function updateTabs() {
+    syncSeenActivity();
     const strip = element('tabs');
     const selected = tabs.find(tab => tab.active)?.id ?? '';
     const buttons = new Map(Array.from(strip.querySelectorAll('button'), button => [button.dataset.id, button]));
@@ -242,16 +582,48 @@ function updateTabs() {
         if (!button) {
             button = document.createElement('button');
             button.dataset.id = tab.id;
-            button.onclick = () => request('select', { id: tab.id });
+            let pressTimer: number | undefined;
+            let longPress = false;
+            button.addEventListener('pointerdown', event => {
+                if (!event.isPrimary || event.button !== 0) return;
+                longPress = false;
+                window.clearTimeout(pressTimer);
+                pressTimer = window.setTimeout(() => {
+                    longPress = true;
+                    openTabMenu(tab.id);
+                }, 550);
+            });
+            for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const)
+                button.addEventListener(type, () => window.clearTimeout(pressTimer));
+            button.onclick = () => {
+                if (longPress) {
+                    longPress = false;
+                    return;
+                }
+                request('select', { id: tab.id });
+            };
         }
         if (button.textContent !== tab.name) button.textContent = tab.name;
         if (button.ariaPressed !== String(tab.active)) button.ariaPressed = String(tab.active);
+        const attention = attentionKind(tab);
+        if (attention) {
+            const description = attention === 'dead' ? 'process exited' : `${attention} detected`;
+            button.dataset.attention = attention;
+            button.title = `${tab.name}: ${description}`;
+            button.ariaLabel = `${tab.name}, ${description}`;
+        } else {
+            delete button.dataset.attention;
+            button.removeAttribute('title');
+            button.removeAttribute('aria-label');
+        }
         if (strip.children[index] !== button) strip.insertBefore(button, strip.children.item(index));
     });
+    updateAttentionAlerts();
     if (selected && active !== selected)
         strip.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (active !== selected) resetKeys();
     active = selected;
+    updateDeadBanner();
 }
 function scheduleReconnect() {
     window.clearTimeout(retryTimer);
@@ -295,12 +667,28 @@ async function connect() {
             const state = JSON.parse(typeof event.data === 'string' ? event.data : decoder.decode(event.data));
             busy = false;
             lastResponse = Date.now();
+            const completeRequest = () => {
+                flight = undefined;
+                const next = queue.shift();
+                if (next) request(next.op, next.fields);
+                updateInsert();
+            };
             const version = state.version ? `ttyp ${state.version}` : '';
             if (serverVersion.textContent !== version) serverVersion.textContent = version;
-            tabs = state.tabs;
-            for (const id of readingPlaces.keys()) {
-                if (!tabs.some(tab => tab.id === id)) readingPlaces.delete(id);
+            if (!Array.isArray(state.tabs)) {
+                completeRequest();
+                return;
             }
+            lastFullState = Date.now();
+            tabs = state.tabs;
+            let removedReadingPlace = false;
+            for (const id of readingPlaces.keys()) {
+                if (!tabs.some(tab => tab.id === id)) {
+                    readingPlaces.delete(id);
+                    removedReadingPlace = true;
+                }
+            }
+            if (removedReadingPlace) saveReadingPlaces();
             cols = state.cols;
             rows = state.rows;
             updateTabs();
@@ -314,10 +702,21 @@ async function connect() {
                             : 'Connecting to terminal…'
                         : 'No terminals. Tap + to open a shell.')
             );
+            if (flight?.op === 'capture' && flight.fields.visible) {
+                if (!state.error && typeof state.text === 'string') void copyVisibleText(state.text);
+                else void copyVisibleText(visibleScreenText());
+            }
             if ((flight?.op === 'insert' || flight?.op === 'insert-run') && !state.error) {
                 const id = String(flight.fields.id);
+                const text = typeof flight.fields.text === 'string' ? flight.fields.text : '';
+                addPromptHistory(text, tabs.find(tab => tab.id === id)?.name ?? id);
                 if (drafts.get(id) === flight.fields.text) drafts.delete(id);
+                if (draftRequests.get(id)?.text === text) {
+                    draftRequests.delete(id);
+                    saveDraftRequests();
+                }
                 if (draftId === id && draft.value === flight.fields.text) draft.value = '';
+                saveDrafts();
             }
             const place = flight && readingPlaces.get(String(flight.fields.id));
             const historyReply =
@@ -342,6 +741,7 @@ async function connect() {
                         place.anchor = undefined;
                     }
                     place.partial = place.earlier = Boolean(state.earlier);
+                    saveReadingPlaces();
                 } else if (flight.op === 'earlier') place.earlier = false;
             }
             if (historyReply && flight && dialog.open && flight.fields.id === readId) {
@@ -370,6 +770,8 @@ async function connect() {
                         historyScroll.scrollTop =
                             historyScroll.scrollHeight - historyScroll.clientHeight - historyOffset;
                         historyOffset = undefined;
+                    } else if (followReader && flight.op === 'capture') {
+                        historyScroll.scrollTop = historyScroll.scrollHeight;
                     }
                     if (!findBar.hidden) {
                         const previous =
@@ -388,10 +790,7 @@ async function connect() {
                     output.textContent = state.error ?? 'Could not load history. Tap Refresh to try again.';
                 }
             }
-            flight = undefined;
-            const next = queue.shift();
-            if (next) request(next.op, next.fields);
-            updateInsert();
+            completeRequest();
         };
         socket.onclose = () => {
             if (management !== socket) return;
@@ -428,6 +827,7 @@ async function connect() {
 }
 root.addEventListener('pointerdown', () => {
     activity = true;
+    prepareAttentionSound();
 });
 const ctrl = document.createElement('button');
 ctrl.textContent = 'Ctrl';
@@ -438,6 +838,7 @@ function resetKeys() {
     setCtrl(false);
     stopKeyRepeat?.();
 }
+term.onBell(() => playAttentionSound());
 term.onData(data => {
     const armed = ctrl.getAttribute('aria-pressed') === 'true';
     const modified = armed && /^[a-z]$/i.test(data);
@@ -514,6 +915,7 @@ ctrl.onclick = () => {
 term.textarea?.addEventListener('blur', () => setCtrl(false));
 element('terminal').addEventListener('paste', () => setCtrl(false), true);
 key('Ctrl+C', '\x03');
+key('Ctrl+R', '\x12');
 for (const [label, code] of [
     ['↑', 'A'],
     ['↓', 'B'],
@@ -542,7 +944,122 @@ const toggleKeys = element('toggle-keys');
 const keyTray = element('key-tray');
 const extraKeys = element('extra');
 const moreKeys = element('more');
-for (const toggle of [toggleKeys, extraKeys]) toggle.addEventListener('mousedown', event => event.preventDefault());
+const snippetsToggle = element('snippets-toggle');
+const snippetButtons = element('snippets');
+type SnippetMode = 'run' | 'type' | 'draft';
+interface Snippet {
+    label: string;
+    text: string;
+    mode: SnippetMode;
+}
+const snippetPreference = 'ttyp.snippets';
+const defaultSnippets: Snippet[] = [
+    { label: 'Yes', text: 'yes', mode: 'run' },
+    { label: 'No', text: 'no', mode: 'run' },
+    { label: 'Continue', text: 'continue', mode: 'run' },
+    { label: '/btw', text: '/btw ', mode: 'draft' },
+];
+function normalizeSnippets(value: unknown) {
+    if (!Array.isArray(value)) throw new Error('Use a JSON array of snippets.');
+    return value.slice(0, 16).map((item, index) => {
+        const snippet = item as Partial<Snippet>;
+        if (
+            !snippet ||
+            typeof snippet.label !== 'string' ||
+            !snippet.label.trim() ||
+            snippet.label.length > 32 ||
+            typeof snippet.text !== 'string' ||
+            !snippet.text ||
+            snippet.text.length > 4000 ||
+            !['run', 'type', 'draft'].includes(String(snippet.mode))
+        )
+            throw new Error(`Snippet ${index + 1} needs a label, text, and a mode of run, type, or draft.`);
+        return { label: snippet.label.trim(), text: snippet.text, mode: snippet.mode as SnippetMode };
+    });
+}
+function loadSnippets() {
+    try {
+        const saved = localStorage.getItem(snippetPreference);
+        return saved ? normalizeSnippets(JSON.parse(saved)) : defaultSnippets.map(snippet => ({ ...snippet }));
+    } catch {
+        return defaultSnippets.map(snippet => ({ ...snippet }));
+    }
+}
+let snippets = loadSnippets();
+function saveSnippets() {
+    savePreference(snippetPreference, JSON.stringify(snippets));
+}
+function insertSnippetInDraft(text: string) {
+    if (!active) return;
+    if (!keyTray.hidden) toggleKeys.click();
+    if (composer.hidden) {
+        draftId = active;
+        draft.value = drafts.get(draftId) ?? '';
+        composer.hidden = false;
+    }
+    const start = draft.selectionStart ?? draft.value.length;
+    const end = draft.selectionEnd ?? start;
+    draft.setRangeText(text, start, end, 'end');
+    drafts.set(draftId, draft.value);
+    saveDrafts();
+    updateInsert();
+    draft.focus();
+}
+function runSnippet(snippet: Snippet) {
+    if (snippet.mode === 'draft') insertSnippetInDraft(snippet.text);
+    else send(snippet.mode === 'run' ? `${snippet.text}\r` : snippet.text);
+}
+function renderSnippets() {
+    snippetButtons.replaceChildren();
+    for (const snippet of snippets) {
+        const button = document.createElement('button');
+        button.addEventListener('mousedown', event => event.preventDefault());
+        const label = document.createElement('span');
+        label.textContent = snippet.label;
+        const mode = document.createElement('span');
+        mode.className = 'snippet-mode';
+        mode.textContent = snippet.mode === 'run' ? '⏎' : snippet.mode === 'type' ? 'abc' : '✎';
+        button.append(label, mode);
+        button.onclick = () => runSnippet(snippet);
+        snippetButtons.append(button);
+    }
+    const edit = document.createElement('button');
+    edit.className = 'edit-snippets';
+    edit.textContent = 'Edit snippets';
+    edit.onclick = () => {
+        element<HTMLTextAreaElement>('snippet-json').value = JSON.stringify(snippets, null, 2);
+        element('snippet-error').textContent = '';
+        element<HTMLDialogElement>('snippet-dialog').showModal();
+    };
+    snippetButtons.append(edit);
+}
+function showSnippets(show: boolean) {
+    snippetButtons.hidden = !show;
+    snippetsToggle.setAttribute('aria-expanded', String(show));
+}
+snippetsToggle.onclick = () => showSnippets(snippetButtons.hidden);
+element('snippet-save').onclick = () => {
+    const editor = element<HTMLTextAreaElement>('snippet-json');
+    try {
+        snippets = normalizeSnippets(JSON.parse(editor.value));
+        saveSnippets();
+        renderSnippets();
+        element<HTMLDialogElement>('snippet-dialog').close();
+    } catch (error) {
+        element('snippet-error').textContent = error instanceof Error ? error.message : String(error);
+    }
+};
+element('snippet-reset').onclick = () => {
+    snippets = defaultSnippets.map(snippet => ({ ...snippet }));
+    saveSnippets();
+    renderSnippets();
+    element<HTMLTextAreaElement>('snippet-json').value = JSON.stringify(snippets, null, 2);
+    element('snippet-error').textContent = 'Defaults restored.';
+};
+element('snippet-cancel').onclick = () => element<HTMLDialogElement>('snippet-dialog').close();
+renderSnippets();
+for (const toggle of [toggleKeys, extraKeys, snippetsToggle])
+    toggle.addEventListener('mousedown', event => event.preventDefault());
 function showMoreKeys(show: boolean) {
     moreKeys.hidden = !show;
     extraKeys.setAttribute('aria-expanded', String(show));
@@ -555,9 +1072,11 @@ toggleKeys.onclick = () => {
     }
     keyTray.hidden = !show;
     toggleKeys.setAttribute('aria-expanded', String(show));
+    if (show && pinSnippetsControl.checked) showSnippets(true);
     if (!show) {
         resetKeys();
         showMoreKeys(false);
+        showSnippets(false);
         keyTray.scrollTop = 0;
     }
 };
@@ -573,6 +1092,10 @@ compactControls.onchange = () => {
     root.classList.toggle('compact-controls', compactControls.checked);
     layout();
     savePreference(compactPreference, String(compactControls.checked));
+};
+pinSnippetsControl.onchange = () => {
+    savePreference(pinSnippetsPreference, String(pinSnippetsControl.checked));
+    if (pinSnippetsControl.checked && !keyTray.hidden) showSnippets(true);
 };
 const smaller = element<HTMLButtonElement>('smaller');
 const larger = element<HTMLButtonElement>('larger');
@@ -618,28 +1141,104 @@ element('fit-columns').onclick = () => {
         }
     }
 };
-element('new').onclick = () => request('create');
-element('menu').onclick = () => {
-    menuTab = active;
-    element<HTMLButtonElement>('rename-tab').disabled = !menuTab;
-    element<HTMLButtonElement>('close-tab').disabled = !menuTab;
-    menu.showModal();
+function visibleScreenText() {
+    const buffer = term.buffer.active;
+    const lines: string[] = [];
+    for (let row = 0; row < term.rows; row++) {
+        const line = buffer.getLine(buffer.viewportY + row);
+        if (line) lines.push(line.translateToString(true));
+    }
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    return lines.join('\n');
+}
+async function copyVisibleText(text: string) {
+    try {
+        await navigator.clipboard.writeText(text);
+        status('Copied visible screen.');
+        menu.close();
+    } catch {
+        status('Could not copy the visible screen.');
+    }
+}
+element('copy-screen').onclick = () => {
+    if (!request('capture', { id: menuTab || active, visible: 1 })) void copyVisibleText(visibleScreenText());
 };
+element('new').onclick = () => request('create');
+element('new-tab-here').onclick = () => {
+    if (request('create', { here: 1 })) menu.close();
+};
+element('menu').onclick = () => openTabMenu(active);
 const restoreControls = element<HTMLButtonElement>('restore-controls');
+let automaticFocus = false;
+let automaticFocusBlocked = false;
+function setFocusMode(enabled: boolean) {
+    resetKeys();
+    root.classList.toggle('focus-mode', enabled);
+    restoreControls.hidden = !enabled;
+    if (enabled) restoreControls.focus({ preventScroll: true });
+    layout();
+}
+function updateLandscapeFocus() {
+    if (!phone) return;
+    if (!landscape.matches) automaticFocusBlocked = false;
+    if (!landscapeFocusControl.checked || !landscape.matches) {
+        if (automaticFocus) {
+            automaticFocus = false;
+            setFocusMode(false);
+        }
+        return;
+    }
+    if (!automaticFocusBlocked && !root.classList.contains('focus-mode')) {
+        automaticFocus = true;
+        setFocusMode(true);
+    }
+}
 element('enter-focus').onclick = () => {
     menu.close();
-    resetKeys();
-    root.classList.add('focus-mode');
-    restoreControls.hidden = false;
-    restoreControls.focus({ preventScroll: true });
-    layout();
+    setFocusMode(true);
 };
 restoreControls.onclick = () => {
-    root.classList.remove('focus-mode');
-    restoreControls.hidden = true;
+    if (automaticFocus) {
+        automaticFocus = false;
+        automaticFocusBlocked = true;
+    }
+    setFocusMode(false);
     element('menu').focus({ preventScroll: true });
-    layout();
 };
+landscapeFocusControl.onchange = () => {
+    savePreference(landscapeFocusPreference, String(landscapeFocusControl.checked));
+    updateLandscapeFocus();
+};
+landscape.addEventListener('change', updateLandscapeFocus);
+updateLandscapeFocus();
+let wakeLockSentinel: WakeLockSentinel | undefined;
+async function requestWakeLock() {
+    if (!wakeLockControl.checked || document.hidden || wakeLockSentinel || !('wakeLock' in navigator)) return;
+    try {
+        const sentinel = await navigator.wakeLock.request('screen');
+        if (!wakeLockControl.checked) {
+            void sentinel.release();
+            return;
+        }
+        wakeLockSentinel = sentinel;
+        sentinel.addEventListener('release', () => {
+            if (wakeLockSentinel === sentinel) wakeLockSentinel = undefined;
+        });
+    } catch {
+        wakeLockControl.checked = false;
+        savePreference(wakeLockPreference, 'false');
+        status('This browser could not keep the screen awake.');
+    }
+}
+wakeLockControl.onchange = () => {
+    savePreference(wakeLockPreference, String(wakeLockControl.checked));
+    if (wakeLockControl.checked) void requestWakeLock();
+    else if (wakeLockSentinel) void wakeLockSentinel.release();
+};
+if (!('wakeLock' in navigator)) {
+    wakeLockControl.checked = false;
+    wakeLockControl.disabled = true;
+} else if (wakeLockControl.checked) void requestWakeLock();
 element('menu-done').onclick = () => menu.close();
 element('rename-tab').onclick = () => {
     const name = prompt('Rename terminal:', tabs.find(tab => tab.id === menuTab)?.name)?.trim();
@@ -649,6 +1248,12 @@ element('close-tab').onclick = () => {
     if (!confirm('Close this terminal and terminate its running processes?')) return;
     request('close', { id: menuTab });
     menu.close();
+};
+restartTab.onclick = () => {
+    if (deadBannerTab && request('restart', { id: deadBannerTab })) restartTab.disabled = closeDeadTab.disabled = true;
+};
+closeDeadTab.onclick = () => {
+    if (deadBannerTab && request('close', { id: deadBannerTab })) restartTab.disabled = closeDeadTab.disabled = true;
 };
 element('compose').onclick = () => {
     if (!active) return;
@@ -683,16 +1288,56 @@ function updateInsert() {
 }
 draft.oninput = () => {
     drafts.set(draftId, draft.value);
+    saveDrafts();
     updateInsert();
 };
 element('dismiss').onclick = () => {
     composer.hidden = true;
 };
 function submitDraft(op: 'insert' | 'insert-run') {
-    if (request(op, { id: draftId, text: draft.value })) updateInsert();
+    const text = draft.value;
+    if (request(op, { id: draftId, text, requestId: submissionRequestId(draftId, text) })) updateInsert();
 }
 insert.onclick = () => submitDraft('insert');
 insertRun.onclick = () => submitDraft('insert-run');
+function showPromptHistory() {
+    promptList.replaceChildren();
+    if (!promptHistory.length) {
+        const empty = document.createElement('p');
+        empty.className = 'empty-prompts';
+        empty.textContent = 'Composer submissions you insert successfully will appear here for this browser session.';
+        promptList.append(empty);
+    }
+    promptHistory.forEach(item => {
+        const choice = document.createElement('button');
+        choice.className = 'prompt-choice';
+        const text = document.createElement('span');
+        text.className = 'prompt-text';
+        text.textContent = item.text;
+        const meta = document.createElement('span');
+        meta.className = 'prompt-meta';
+        meta.textContent = `${item.tab} · ${new Date(item.time).toLocaleString()}`;
+        choice.append(text, meta);
+        choice.onclick = () => {
+            draft.value = item.text;
+            drafts.set(draftId, draft.value);
+            saveDrafts();
+            updateInsert();
+            promptDialog.close();
+            draft.focus();
+        };
+        promptList.append(choice);
+    });
+    promptDialog.showModal();
+}
+element('prompts').onclick = showPromptHistory;
+element('prompts-done').onclick = () => promptDialog.close();
+element('clear-prompts').onclick = () => {
+    if (!promptHistory.length || !confirm('Clear composer prompt history for this browser session?')) return;
+    promptHistory = [];
+    savePromptHistory();
+    promptDialog.close();
+};
 const findBar = element('find-bar');
 const query = element<HTMLInputElement>('find-query');
 const searchEarlier = element<HTMLButtonElement>('find-earlier');
@@ -801,6 +1446,28 @@ function captureHistory(older = false) {
         copyStatus.textContent = 'Could not load history. Tap Refresh to try again.';
     }
 }
+const follow = element<HTMLButtonElement>('follow');
+let followReader = false;
+function setFollowReader(enabled: boolean) {
+    followReader = enabled;
+    follow.setAttribute('aria-pressed', String(enabled));
+}
+follow.onclick = () => {
+    setFollowReader(!followReader);
+    if (followReader) captureHistory();
+};
+setInterval(() => {
+    if (!followReader || !dialog.open) return;
+    const place = readingPlaces.get(readId);
+    const queued = [flight, ...queue].some(
+        action =>
+            action &&
+            ['capture', 'earlier'].includes(action.op) &&
+            action.fields.id === readId &&
+            action.fields.generation === place?.generation
+    );
+    if (place && !place.pending && !queued) captureHistory();
+}, 2500);
 function showHistory(offset?: number) {
     if (!active || dialog.open) return;
     closeFind();
@@ -840,11 +1507,15 @@ function rememberReadingPlace() {
             inset: character.getBoundingClientRect().top - historyScroll.getBoundingClientRect().top,
         };
     }
+    saveReadingPlaces();
 }
 element('read').onclick = () => showHistory();
 dialog.addEventListener('cancel', rememberReadingPlace);
 dialog.addEventListener('close', () => {
-    if (!dialog.open) closeFind();
+    if (!dialog.open) {
+        setFollowReader(false);
+        closeFind();
+    }
 });
 refresh.onclick = () => captureHistory();
 earlier.onclick = () => captureHistory(true);
@@ -854,13 +1525,18 @@ element('read-close').onclick = () => {
     term.scrollToBottom();
 };
 const terminalScreen = element('screen');
-let touchStart: { x: number; y: number } | undefined;
+let touchStart: { x: number; y: number; edge: boolean } | undefined;
+function selectAdjacentTab(direction: number) {
+    const index = tabs.findIndex(tab => tab.active);
+    const target = tabs[index + direction];
+    if (target) request('select', { id: target.id });
+}
 function fingerDistance(touches: TouchList) {
     return Math.hypot(touches[1].clientX - touches[0].clientX, touches[1].clientY - touches[0].clientY);
 }
-function firstVisibleCharacter() {
+function firstVisibleCharacter(inset = 2) {
     const rect = historyScroll.getBoundingClientRect();
-    const range = document.caretRangeFromPoint?.(rect.left + 2, rect.top + 2);
+    const range = document.caretRangeFromPoint?.(rect.left + 2, rect.top + inset);
     if (!range || !output.contains(range.startContainer) || !(range.startContainer instanceof Text)) return;
     range.setEnd(range.startContainer, Math.min(range.startOffset + 1, range.startContainer.length));
     return range;
@@ -882,7 +1558,8 @@ function fitReader(contentChanged = false) {
         measure.remove();
     }
     measuredWidth = width;
-    const size = Math.max(6, Math.min(20, Math.floor((16 * width) / Math.max(1, naturalWidth))));
+    const minimumSize = phone ? 6 : 12;
+    const size = Math.max(minimumSize, Math.min(20, Math.floor((16 * width) / Math.max(1, naturalWidth))));
     root.style.setProperty('--reader-font-size', `${size}px`);
 }
 readerFit.onclick = () => {
@@ -896,7 +1573,7 @@ readerFit.onclick = () => {
 new ResizeObserver(() => fitReader()).observe(historyScroll);
 for (const surface of [terminalScreen, historyScroll]) {
     const reading = surface === historyScroll;
-    let pinch: { distance: number; size: number; anchor?: Range } | undefined;
+    let pinch: { distance: number; size: number; anchor?: Range; anchorY?: number; anchorRatio?: number } | undefined;
     surface.addEventListener(
         'touchstart',
         event => {
@@ -904,10 +1581,18 @@ for (const surface of [terminalScreen, historyScroll]) {
             if (event.touches.length === 2) {
                 const distance = fingerDistance(event.touches);
                 if (distance > 0) {
+                    const anchor = reading ? firstVisibleCharacter() : undefined;
+                    const anchorRect = anchor?.getBoundingClientRect();
+                    const anchorY = anchorRect ? historyScroll.getBoundingClientRect().top + 2 : undefined;
                     pinch = {
                         distance,
                         size: reading ? parseFloat(getComputedStyle(output).fontSize) : Number(textSize.value),
-                        anchor: reading ? firstVisibleCharacter() : undefined,
+                        anchor,
+                        anchorY,
+                        anchorRatio:
+                            anchorRect && anchorY !== undefined && anchorRect.height
+                                ? (anchorY - anchorRect.top) / anchorRect.height
+                                : undefined,
                     };
                 }
                 event.preventDefault();
@@ -915,6 +1600,11 @@ for (const surface of [terminalScreen, historyScroll]) {
         },
         { capture: true, passive: false }
     );
+    const correctPinchAnchor = () => {
+        if (!reading || !pinch?.anchor || pinch.anchorY === undefined || pinch.anchorRatio === undefined) return;
+        const rect = pinch.anchor.getBoundingClientRect();
+        historyScroll.scrollTop += rect.top - (pinch.anchorY - pinch.anchorRatio * rect.height);
+    };
     surface.addEventListener(
         'touchmove',
         event => {
@@ -931,24 +1621,36 @@ for (const surface of [terminalScreen, historyScroll]) {
                 return;
             }
             if (nearest.value === (readerSize ?? String(pinch.size))) return;
-            const before = pinch.anchor?.getBoundingClientRect().top;
             readerSize = nearest.value;
             readerFit.hidden = false;
             root.style.setProperty('--reader-font-size', `${readerSize}px`);
             savePreference(readerSizePreference, readerSize);
-            if (pinch.anchor && before !== undefined)
-                historyScroll.scrollTop += pinch.anchor.getBoundingClientRect().top - before;
+            correctPinchAnchor();
         },
         { capture: true, passive: false }
+    );
+    surface.addEventListener(
+        'touchend',
+        () => {
+            if (!reading || !pinch) return;
+            correctPinchAnchor();
+            requestAnimationFrame(() => {
+                correctPinchAnchor();
+                requestAnimationFrame(correctPinchAnchor);
+                pinch = undefined;
+            });
+        },
+        { capture: true, passive: true }
     );
 }
 terminalScreen.addEventListener(
     'touchstart',
     event => {
         const touch = event.touches[0];
+        const edge = touch.clientX < 28 || touch.clientX > terminalScreen.clientWidth - 28;
         touchStart =
-            event.touches.length === 1 && terminalScreen.scrollTop === 0
-                ? { x: touch.clientX, y: touch.clientY }
+            event.touches.length === 1 && (edge || terminalScreen.scrollTop === 0)
+                ? { x: touch.clientX, y: touch.clientY, edge }
                 : undefined;
     },
     { capture: true, passive: true }
@@ -967,10 +1669,61 @@ terminalScreen.addEventListener(
         touchStart = undefined;
         if (!start || event.touches.length || term.hasSelection()) return;
         const touch = event.changedTouches[0];
+        const horizontal = touch.clientX - start.x;
         const offset = touch.clientY - start.y;
-        if (offset >= 48 && offset > Math.abs(touch.clientX - start.x)) showHistory(offset);
+        if (
+            start.edge &&
+            term.modes.mouseTrackingMode === 'none' &&
+            Math.abs(horizontal) >= 72 &&
+            Math.abs(horizontal) > Math.abs(offset) * 1.5
+        )
+            selectAdjacentTab(horizontal < 0 ? 1 : -1);
+        else if (offset >= 48 && offset > Math.abs(horizontal)) showHistory(offset);
     },
     { capture: true, passive: true }
+);
+function wheelPixels(event: WheelEvent) {
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? historyScroll.clientHeight : 1;
+    return event.deltaY * unit;
+}
+let wheelBack = 0;
+let wheelReset: number | undefined;
+terminalScreen.addEventListener(
+    'wheel',
+    event => {
+        if (
+            dialog.open ||
+            event.deltaY >= 0 ||
+            event.ctrlKey ||
+            event.metaKey ||
+            term.modes.mouseTrackingMode !== 'none'
+        )
+            return;
+        event.preventDefault();
+        event.stopPropagation();
+        wheelBack += Math.abs(wheelPixels(event));
+        window.clearTimeout(wheelReset);
+        wheelReset = window.setTimeout(() => {
+            wheelBack = 0;
+        }, 180);
+        if (wheelBack >= 48) {
+            const offset = Math.min(180, Math.round(wheelBack));
+            wheelBack = 0;
+            window.clearTimeout(wheelReset);
+            showHistory(offset);
+        }
+    },
+    { capture: true, passive: false }
+);
+document.addEventListener(
+    'wheel',
+    event => {
+        if (!dialog.open || event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        historyScroll.scrollTop += wheelPixels(event);
+    },
+    { capture: true, passive: false }
 );
 copy.onclick = async () => {
     try {
@@ -994,10 +1747,16 @@ window.addEventListener('online', resume);
 window.addEventListener('focus', resume);
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) resetKeys();
-    else resume();
+    else {
+        resume();
+        void requestWakeLock();
+    }
 });
 window.addEventListener('pagehide', () => {
     resetKeys();
+    if (dialog.open) rememberReadingPlace();
+    saveDrafts();
+    saveReadingPlaces();
     stopped = true;
     window.clearTimeout(retryTimer);
     fetching?.abort();
@@ -1014,8 +1773,14 @@ window.addEventListener('pageshow', event => {
 setInterval(() => {
     if (stopped) return;
     if (Date.now() - lastResponse > 45000) management?.close();
-    else if (!busy && management?.readyState === WebSocket.OPEN) request('state');
-}, 2000);
-void document.fonts.load(`${term.options.fontSize}px "TTYD Nerd Font"`).then(layout);
+    else if (!busy && management?.readyState === WebSocket.OPEN) {
+        if (document.hidden && Date.now() - lastResponse < 15000) return;
+        request(!document.hidden && Date.now() - lastFullState >= fullStateInterval ? 'state' : 'ping');
+    }
+}, 5000);
+void document.fonts.load(`${term.options.fontSize}px "TTYD Nerd Font"`).then(() => {
+    layout();
+    if (rendererSelect.value !== 'dom') setRenderer(rendererSelect.value);
+});
 layout();
 void connect();

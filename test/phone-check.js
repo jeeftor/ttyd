@@ -35,6 +35,13 @@ async function verifyIcons() {
     assert.equal(icon.status,200);
     assert.equal(icon.headers.get('content-type'),'image/png');
     assert.deepEqual(Buffer.from(await icon.arrayBuffer()),readFileSync('html/src/ttyp-apple-touch-icon.png'));
+    assert.ok(html.includes('rel="manifest" href="manifest.webmanifest"'));
+    const manifest = await fetch(`${origin}${basePath}/manifest.webmanifest`);
+    assert.equal(manifest.status,200);
+    assert.equal(manifest.headers.get('content-type'),'application/manifest+json');
+    const data = await manifest.json();
+    assert.equal(data.display,'standalone');
+    assert.equal(data.icons[0].src,'apple-touch-icon.png');
 }
 async function manage(phone, cols, rows) {
     const ws = new WebSocket(`ws://127.0.0.1:${port}${basePath}/ws`, 'tty', {origin});
@@ -56,6 +63,12 @@ async function manage(phone, cols, rows) {
     const phone = await manage(1, 42, 20);
     let state = await phone('state'); assert.equal(state.tabs.length,1);
     assert.equal(historyLimit(),'5000');
+    assert.equal(typeof state.tabs[0].command,'string');
+    assert.ok(state.tabs[0].path.startsWith('/'));
+    assert.ok(state.tabs[0].activityAt>0);
+    const pong = await phone('ping');
+    assert.equal(pong.pong,true);
+    assert.equal(pong.tabs,undefined);
     const first = state.tabs[0].id;
     const desktop = await manage(0, 120, 40);
     state = await desktop('state'); assert.equal(state.cols,42); assert.equal(state.rows,20);
@@ -67,7 +80,21 @@ async function manage(phone, cols, rows) {
     state = await phone('insert', {id:second,text:'echo TTYP_DRAFT'}); assert.ok(!state.error);
     state = await phone('capture', {id:second}); assert.match(state.text,/echo TTYP_DRAFT/);
     assert.ok(!state.text.split('\n').includes('TTYP_DRAFT'));
+    const visible = await phone('capture', {id:second,visible:1});
+    assert.ok(!visible.error && visible.text.length<=state.text.length);
     state = await phone('capture', {id:first}); assert.doesNotMatch(state.text,/TTYP_DRAFT/);
+    execFileSync('tmux',['-L',socketName,'send-keys','-t',second,'C-u']);
+    state = await phone('insert', {id:second,text:'echo TTYP_IDEMPOTENT',requestId:'phone-check-idempotent'});
+    assert.ok(!state.error);
+    state = await phone('insert', {id:second,text:'echo TTYP_IDEMPOTENT',requestId:'phone-check-idempotent'});
+    assert.equal(state.duplicate,true);
+    state = await phone('capture', {id:second});
+    assert.equal((state.text.match(/TTYP_IDEMPOTENT/g)||[]).length,1);
+    execFileSync('tmux',['-L',socketName,'send-keys','-t',second,'C-u']);
+    state = await phone('insert', {id:second,text:'echo TTYP_IDEMPOTENT_B',requestId:'phone-check-idempotent'});
+    assert.notEqual(state.duplicate,true);
+    state = await phone('capture', {id:second});
+    assert.equal((state.text.match(/TTYP_IDEMPOTENT_B/g)||[]).length,1);
     execFileSync('tmux',['-L',socketName,'send-keys','-t',second,'C-u']);
     state = await phone('insert-run', {id:second,text:"printf '%s%s\\n' TTYP_ DRAFT_RUN"}); assert.ok(!state.error);
     for(let i=0;i<50;i++) {
@@ -77,6 +104,38 @@ async function manage(phone, cols, rows) {
     }
     assert.ok(state.text.split('\n').includes('TTYP_DRAFT_RUN'));
     state = await phone('capture', {id:first}); assert.doesNotMatch(state.text,/TTYP_DRAFT_RUN/);
+    await phone('select', {id:second});
+    execFileSync('tmux',['-L',socketName,'send-keys','-t',second,'cd /tmp','Enter']);
+    const currentPath = () => execFileSync('tmux',['-L',socketName,'display-message','-p','-t',second,'#{pane_current_path}'],{encoding:'utf8'}).trim();
+    for(let i=0;i<50 && currentPath()!=='/tmp';i++) await delay(100);
+    assert.equal(currentPath(),'/tmp');
+    state = await phone('create', {here:1});
+    assert.equal(state.tabs.length,3);
+    let hereTab = state.tabs.find(t=>t.id!==first && t.id!==second);
+    for(let i=0;i<50 && hereTab.path!=='/tmp';i++) {
+        state = await phone('state');
+        hereTab = state.tabs.find(t=>t.id===hereTab.id);
+        await delay(100);
+    }
+    assert.equal(hereTab.path,'/tmp');
+    state = await phone('close', {id:hereTab.id});
+    assert.equal(state.tabs.length,2);
+    state = await phone('restart', {id:second});
+    assert.ok(state.error,'Restarting a live terminal should fail');
+    execFileSync('tmux',['-L',socketName,'send-keys','-t',second,'exit','Enter']);
+    for(let i=0;i<50 && !state.tabs.find(t=>t.id===second)?.dead;i++) {
+        state = await phone('state');
+        await delay(100);
+    }
+    assert.equal(state.tabs.find(t=>t.id===second).dead,true);
+    assert.equal(state.tabs.find(t=>t.id===second).deadStatus,0);
+    state = await phone('restart', {id:second});
+    assert.ok(!state.error,state.error);
+    for(let i=0;i<50 && state.tabs.find(t=>t.id===second)?.dead;i++) {
+        state = await phone('state');
+        await delay(100);
+    }
+    assert.equal(state.tabs.find(t=>t.id===second).dead,false);
     state = await phone('close', {id:'@999999'}); assert.ok(state.error);
     for(const ws of sockets)ws.close(); await delay(200);
     server.kill('SIGTERM'); await once(server,'exit');

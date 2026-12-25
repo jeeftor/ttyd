@@ -151,6 +151,25 @@ int callback_http(struct lws *wsi, enum lws_callback_reasons reason, void *user,
 #ifdef TTYP
       size_t index_len = strlen(endpoints.index);
       if (strncmp(pss->path, endpoints.index, index_len) == 0 &&
+          strcmp(pss->path + index_len, "manifest.webmanifest") == 0) {
+        const char manifest[] =
+            "{\"name\":\"ttyp\",\"short_name\":\"ttyp\",\"start_url\":\".\",\"scope\":\".\","
+            "\"display\":\"standalone\",\"background_color\":\"#101419\",\"theme_color\":\"#101419\","
+            "\"icons\":[{\"src\":\"apple-touch-icon.png\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}";
+        size_t n = strlen(manifest);
+        if (lws_add_http_header_status(wsi, HTTP_STATUS_OK, &p, end) ||
+            lws_add_http_header_by_token(wsi, WSI_TOKEN_HTTP_CONTENT_TYPE,
+                                         (unsigned char *)"application/manifest+json", 25, &p, end) ||
+            lws_add_http_header_content_length(wsi, (unsigned long)n, &p, end) ||
+            lws_finalize_http_header(wsi, &p, end) ||
+            lws_write(wsi, buffer + LWS_PRE, p - (buffer + LWS_PRE), LWS_WRITE_HTTP_HEADERS) < 0)
+          return 1;
+        pss->buffer = pss->ptr = strdup(manifest);
+        pss->len = n;
+        lws_callback_on_writable(wsi);
+        break;
+      }
+      if (strncmp(pss->path, endpoints.index, index_len) == 0 &&
           strcmp(pss->path + index_len, "apple-touch-icon.png") == 0) {
         if (lws_add_http_header_status(wsi, HTTP_STATUS_OK, &p, end) ||
             lws_add_http_header_by_token(wsi, WSI_TOKEN_HTTP_CONTENT_TYPE, (unsigned char *)"image/png", 9, &p, end) ||

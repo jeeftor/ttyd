@@ -565,9 +565,12 @@ function updateDeadBanner() {
     deadBanner.hidden = !tab;
     restartTab.disabled = closeDeadTab.disabled = !tab;
     if (tab)
-        deadMessage.textContent = tab.deadStatus
-            ? `Process exited with status ${tab.deadStatus}.`
-            : 'Process exited cleanly.';
+        deadMessage.textContent =
+            tab.deadStatus === undefined || tab.deadStatus < 0
+                ? 'Process exited.'
+                : tab.deadStatus
+                ? `Process exited with status ${tab.deadStatus}.`
+                : 'Process exited cleanly.';
 }
 function updateTabs() {
     syncSeenActivity();

@@ -128,7 +128,15 @@ async function manage(phone, cols, rows) {
         await delay(100);
     }
     assert.equal(state.tabs.find(t=>t.id===second).dead,true);
-    assert.equal(state.tabs.find(t=>t.id===second).deadStatus,0);
+    const rawDeadStatus = () => execFileSync('tmux',['-L',socketName,'display-message','-p','-t',second,'#{pane_dead_status}'],{encoding:'utf8'}).trim();
+    let expectedDeadStatus = rawDeadStatus()==='' ? -1 : Number.parseInt(rawDeadStatus(),10);
+    for(let i=0;i<50 && state.tabs.find(t=>t.id===second)?.deadStatus!==expectedDeadStatus;i++) {
+        state = await phone('state');
+        const raw = rawDeadStatus();
+        expectedDeadStatus = raw==='' ? -1 : Number.parseInt(raw,10);
+        await delay(100);
+    }
+    assert.equal(state.tabs.find(t=>t.id===second).deadStatus,expectedDeadStatus);
     state = await phone('restart', {id:second});
     assert.ok(!state.error,state.error);
     for(let i=0;i<50 && state.tabs.find(t=>t.id===second)?.dead;i++) {

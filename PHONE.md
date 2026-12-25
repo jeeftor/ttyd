@@ -118,9 +118,10 @@ removing the old one.
   Inactive tabs show a yellow activity dot, a red bell dot, or a gray dot when
   their process exits. Bell and exit transitions also produce a short sound when
   the page is in the foreground and the browser permits audio. Selecting an
-  exited tab shows its exit status with **Restart** and **Close tab** actions.
-  Restarting preserves the tab and starts a fresh shell there; closing discards
-  the dead pane and its scrollback. Turn on **Compact controls** there to use
+  exited tab shows its exit status when tmux reports it, plus **Restart** and
+  **Close tab** actions. Restarting preserves the tab and starts a fresh shell
+  there; closing discards the dead pane and its scrollback. Turn on
+  **Compact controls** there to use
   smaller tabs, toolbar buttons, and shortcut keys. Under **Text size**, tap
   **−** or **+**, or choose a size directly.
   **Fit 80 columns** chooses the largest available text size that fits at least

@@ -443,7 +443,8 @@ static void execute(uv_work_t* work) {
     const char* command = next_field(&cursor);
     const char* path = next_field(&cursor);
     int dead = atoi(next_field(&cursor));
-    int dead_status = atoi(next_field(&cursor));
+    const char* dead_status_text = next_field(&cursor);
+    int dead_status = *dead_status_text ? atoi(dead_status_text) : -1;
     int bell = atoi(next_field(&cursor));
     int64_t activity_time = atoll(next_field(&cursor));
     int silence = atoi(next_field(&cursor));

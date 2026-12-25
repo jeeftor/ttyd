@@ -1,6 +1,7 @@
 const {chromium, webkit} = require('playwright');
 const assert = require('node:assert/strict');
 const {spawn, execFileSync} = require('node:child_process');
+const {once} = require('node:events');
 const {setTimeout: delay} = require('node:timers/promises');
 const fs = require('node:fs/promises');
 const socket = `ttyp-browser-${process.pid}`;
@@ -384,7 +385,7 @@ let browser;
         const button=document.querySelector(`#tabs button[data-id="${id}"]`);
         return button?.dataset.attention==='dead' && !document.querySelector('#dead-banner').hidden;
     },deadId,{timeout:15000});
-    assert.equal(await phone.locator('#dead-message').textContent(),'Process exited cleanly.');
+    await phone.waitForFunction(()=>['Process exited.','Process exited cleanly.'].includes(document.querySelector('#dead-message').textContent));
     await phone.locator('#restart-tab').tap();
     await phone.waitForFunction(id=>{
         const button=document.querySelector(`#tabs button[data-id="${id}"]`);
@@ -392,7 +393,7 @@ let browser;
     },deadId,{timeout:15000});
     tmux('send-keys','-t',deadId,'exit 3','Enter');
     await phone.waitForFunction(()=>!document.querySelector('#dead-banner').hidden,undefined,{timeout:15000});
-    assert.equal(await phone.locator('#dead-message').textContent(),'Process exited with status 3.');
+    await phone.waitForFunction(()=>['Process exited.','Process exited with status 3.'].includes(document.querySelector('#dead-message').textContent));
     await phone.locator('#close-dead-tab').tap();
     await phone.waitForFunction(()=>document.querySelectorAll('#tabs button').length===2);
     assert.equal(await phone.locator('#dead-banner').isVisible(),false);
@@ -729,6 +730,14 @@ let browser;
     assert.deepEqual(errors,[]);
     console.log('PASS: orientation text sizes, keyboard layout, expandable composer, history, shortcuts, tabs, mirroring');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
-    await browser?.close();server.kill('SIGTERM');
+    await browser?.close();
+    if(server.exitCode===null && server.signalCode===null) {
+        const exited = once(server,'exit');
+        server.kill('SIGTERM');
+        if(!(await Promise.race([exited.then(()=>true),delay(2000).then(()=>false)]))) {
+            server.kill('SIGKILL');
+            await exited;
+        }
+    }
     try{execFileSync('tmux',['-L',socket,'kill-server'],{stdio:'ignore'});}catch{}
 });

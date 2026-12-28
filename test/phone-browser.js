@@ -2,17 +2,49 @@ const {chromium, webkit} = require('playwright');
 const assert = require('node:assert/strict');
 const {spawn, execFileSync} = require('node:child_process');
 const {once} = require('node:events');
+const net = require('node:net');
 const {setTimeout: delay} = require('node:timers/promises');
 const fs = require('node:fs/promises');
 const socket = `ttyp-browser-${process.pid}`;
-const port = 17864;
 const binary = process.env.TTYP_BINARY || './build-phone/ttyp';
 const tmux = (...args) => execFileSync('tmux',['-L',socket,...args],{encoding:'utf8'});
-const server = spawn(binary, ['-i','127.0.0.1','-p',String(port),'--tmux-socket',socket],{stdio:['ignore','ignore','pipe']});
-server.stderr.on('data',data=>{if(process.env.DEBUG)process.stderr.write(data)});
-let browser;
+function unusedPort() {
+    return new Promise((resolve,reject)=>{
+        const probe = net.createServer();
+        probe.once('error',reject);
+        probe.listen(0,'127.0.0.1',()=>{
+            const address = probe.address();
+            const port = typeof address === 'object' && address ? address.port : 0;
+            probe.close(()=>port ? resolve(port) : reject(new Error('Could not allocate a test port')));
+        });
+    });
+}
+let server, browser, serverFailure, serverExited;
+let serverOutput = '';
 (async()=>{
-    for(let i=0;i<100;i++) {try {if((await fetch(`http://127.0.0.1:${port}/token`)).ok)break;}catch{} await delay(100);}
+    const port = await unusedPort();
+    server = spawn(binary, ['-i','127.0.0.1','-p',String(port),'--tmux-socket',socket],{stdio:['ignore','ignore','pipe']});
+    server.on('error',error=>{serverFailure = error;});
+    server.on('exit',()=>{serverExited = true;});
+    server.stderr.on('data',data=>{
+        serverOutput += data;
+        if(process.env.DEBUG)process.stderr.write(data);
+    });
+    let ready = false;
+    for(let i=0;i<100;i++) {
+        if(serverFailure) throw serverFailure;
+        if(serverExited) throw new Error('TTYP exited before the browser test server became ready');
+        try {
+            if((await fetch(`http://127.0.0.1:${port}/token`)).ok) {
+                ready = true;
+                break;
+            }
+        }catch{}
+        await delay(100);
+    }
+    if(serverFailure) throw serverFailure;
+    if(serverExited) throw new Error('TTYP exited before the browser test server became ready');
+    if(!ready) throw new Error('TTYP browser test server did not become ready');
     const engine = process.env.BROWSER === 'webkit' ? webkit : chromium;
     browser = await engine.launch({headless:true, ...(process.env.CHROME_HEADLESS_SHELL ? {executablePath:process.env.CHROME_HEADLESS_SHELL}: {})});
     const desktopProbe = await browser.newPage({viewport:{width:1280,height:800}});
@@ -397,6 +429,26 @@ let browser;
     await phone.locator('#close-dead-tab').tap();
     await phone.waitForFunction(()=>document.querySelectorAll('#tabs button').length===2);
     assert.equal(await phone.locator('#dead-banner').isVisible(),false);
+    const activeBeforeToast = await phone.locator('#tabs button[aria-pressed="true"]').getAttribute('data-id');
+    const inactiveDeadId = tmux('new-window','-d','-P','-F','#{window_id}','-t','phone:').trim();
+    tmux('rename-window','-t',inactiveDeadId,'Toast target');
+    await delay(500);
+    tmux('send-keys','-t',inactiveDeadId,'exit 0','Enter');
+    await phone.waitForFunction(()=>!document.querySelector('#dead-toast').hidden,undefined,{timeout:15000});
+    assert.match(await phone.locator('#dead-toast-message').textContent(),/^Toast target: Process exited/);
+    assert.equal(await phone.locator('#dead-banner').isVisible(),false);
+    await phone.locator('#toast-restart').tap();
+    await phone.waitForFunction(id=>{
+        const button=document.querySelector(`#tabs button[data-id="${id}"]`);
+        return button?.dataset.attention!=='dead' && document.querySelector('#dead-toast').hidden;
+    },inactiveDeadId,{timeout:15000});
+    assert.equal(await phone.locator('#tabs button[aria-pressed="true"]').getAttribute('data-id'),activeBeforeToast);
+    await delay(250);
+    tmux('send-keys','-t',inactiveDeadId,'exit 3','Enter');
+    await phone.waitForFunction(()=>!document.querySelector('#dead-toast').hidden,undefined,{timeout:15000});
+    await phone.locator('#toast-close').tap();
+    await phone.waitForFunction(id=>!document.querySelector(`#tabs button[data-id="${id}"]`),inactiveDeadId);
+    assert.equal(await phone.locator('#dead-toast').isVisible(),false);
     const desktop=await browser.newPage({viewport:{width:1280,height:800}});
     await desktop.goto(`http://127.0.0.1:${port}/`);
     await desktop.locator('#tabs button').first().waitFor();
@@ -729,9 +781,13 @@ let browser;
     await phone.waitForFunction(()=>document.querySelector('#signin').hidden && document.querySelector('#status').textContent==='');
     assert.deepEqual(errors,[]);
     console.log('PASS: orientation text sizes, keyboard layout, expandable composer, history, shortcuts, tabs, mirroring');
-})().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
+})().catch(error=>{
+    console.error(error);
+    if(serverOutput && !process.env.DEBUG) console.error(`TTYP output:\n${serverOutput.slice(-4000)}`);
+    process.exitCode=1;
+}).finally(async()=>{
     await browser?.close();
-    if(server.exitCode===null && server.signalCode===null) {
+    if(server && server.exitCode===null && server.signalCode===null) {
         const exited = once(server,'exit');
         server.kill('SIGTERM');
         if(!(await Promise.race([exited.then(()=>true),delay(2000).then(()=>false)]))) {

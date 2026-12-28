@@ -12,7 +12,7 @@ const root = document.createElement('main');
 root.innerHTML = `<nav aria-label="Terminal tabs"><div id="tabs"></div><button id="new" aria-label="New tab">+</button><button id="menu" aria-label="Terminal menu" aria-haspopup="dialog">⋯</button></nav>
 <div id="status" role="status">Connecting…</div>
 <a id="signin" target="_blank" rel="noopener" hidden>Sign in again</a>
-<div id="terminal-area"><button id="restore-controls" aria-label="Restore terminal controls" title="Restore terminal controls" hidden>⋯</button><div id="dead-banner" role="status" aria-live="polite" hidden><span id="dead-message"></span><div class="dead-actions"><button id="restart-tab">Restart</button><button id="close-dead-tab">Close tab</button></div></div><section id="screen"><div id="terminal"></div></section>
+<div id="terminal-area"><button id="restore-controls" aria-label="Restore terminal controls" title="Restore terminal controls" hidden>⋯</button><div id="dead-banner" role="status" aria-live="polite" hidden><span id="dead-message"></span><div class="dead-actions"><button id="restart-tab">Restart</button><button id="close-dead-tab">Close tab</button></div></div><div id="dead-toast" role="status" aria-live="polite" hidden><span id="dead-toast-message"></span><div class="dead-actions"><button id="toast-view">View</button><button id="toast-restart">Restart</button><button id="toast-close">Close</button><button id="toast-dismiss" aria-label="Dismiss exited terminal notification">×</button></div></div><section id="screen"><div id="terminal"></div></section>
 <section id="key-tray" aria-label="Terminal keys" hidden><div id="keys"></div>
 <button id="extra" aria-controls="more" aria-expanded="false">More keys</button><div id="more" hidden></div>
 <button id="snippets-toggle" aria-controls="snippets" aria-expanded="false">Snippets</button><div id="snippets" hidden></div></section>
@@ -538,7 +538,9 @@ function updateAttentionAlerts() {
         const kind = attentionKind(tab);
         if (!kind) continue;
         current.set(tab.id, kind);
-        if ((kind === 'bell' || kind === 'dead') && previousAttention.get(tab.id) !== kind) alert = true;
+        const changed = previousAttention.get(tab.id) !== kind;
+        if ((kind === 'bell' || kind === 'dead') && changed) alert = true;
+        if (kind === 'dead' && changed && attentionInitialized) queueDeadToast(tab);
     }
     if (alert && attentionInitialized) playAttentionSound();
     previousAttention.clear();
@@ -559,18 +561,54 @@ const deadMessage = element('dead-message');
 const restartTab = element<HTMLButtonElement>('restart-tab');
 const closeDeadTab = element<HTMLButtonElement>('close-dead-tab');
 let deadBannerTab = '';
+function deadStatusMessage(tab: TabState) {
+    if (tab.deadStatus === undefined || tab.deadStatus < 0) return 'Process exited.';
+    return tab.deadStatus ? `Process exited with status ${tab.deadStatus}.` : 'Process exited cleanly.';
+}
 function updateDeadBanner() {
     const tab = tabs.find(item => item.active && item.dead);
     deadBannerTab = tab?.id ?? '';
     deadBanner.hidden = !tab;
     restartTab.disabled = closeDeadTab.disabled = !tab;
-    if (tab)
-        deadMessage.textContent =
-            tab.deadStatus === undefined || tab.deadStatus < 0
-                ? 'Process exited.'
-                : tab.deadStatus
-                ? `Process exited with status ${tab.deadStatus}.`
-                : 'Process exited cleanly.';
+    if (tab) deadMessage.textContent = deadStatusMessage(tab);
+}
+const deadToast = element('dead-toast');
+const deadToastMessage = element('dead-toast-message');
+const toastView = element<HTMLButtonElement>('toast-view');
+const toastRestart = element<HTMLButtonElement>('toast-restart');
+const toastClose = element<HTMLButtonElement>('toast-close');
+const toastDismiss = element<HTMLButtonElement>('toast-dismiss');
+const toastButtons = [toastView, toastRestart, toastClose, toastDismiss];
+let deadToastTab = '';
+const deadToastQueue: string[] = [];
+function inactiveDeadTab(id: string) {
+    const tab = tabs.find(item => item.id === id);
+    return tab?.dead && !tab.active ? tab : undefined;
+}
+function updateDeadToast() {
+    let tab = deadToastTab ? inactiveDeadTab(deadToastTab) : undefined;
+    if (!tab) {
+        deadToastTab = '';
+        while (deadToastQueue.length) {
+            const candidate = inactiveDeadTab(deadToastQueue.shift() ?? '');
+            if (candidate) {
+                deadToastTab = candidate.id;
+                tab = candidate;
+                break;
+            }
+        }
+    }
+    deadToast.hidden = !tab;
+    for (const button of toastButtons) button.disabled = !tab;
+    if (!tab) return;
+    const additional = deadToastQueue.filter(id => inactiveDeadTab(id)).length;
+    deadToastMessage.textContent = `${tab.name}: ${deadStatusMessage(tab)}${
+        additional ? ` (+${additional} more)` : ''
+    }`;
+}
+function queueDeadToast(tab: TabState) {
+    if (tab.active || deadToastTab === tab.id || deadToastQueue.includes(tab.id)) return;
+    deadToastQueue.push(tab.id);
 }
 function updateTabs() {
     syncSeenActivity();
@@ -627,6 +665,7 @@ function updateTabs() {
     if (active !== selected) resetKeys();
     active = selected;
     updateDeadBanner();
+    updateDeadToast();
 }
 function scheduleReconnect() {
     window.clearTimeout(retryTimer);
@@ -1257,6 +1296,21 @@ restartTab.onclick = () => {
 };
 closeDeadTab.onclick = () => {
     if (deadBannerTab && request('close', { id: deadBannerTab })) restartTab.disabled = closeDeadTab.disabled = true;
+};
+function requestToastAction(op: 'restart' | 'close') {
+    if (deadToastTab && request(op, { id: deadToastTab })) for (const button of toastButtons) button.disabled = true;
+}
+toastRestart.onclick = () => requestToastAction('restart');
+toastClose.onclick = () => requestToastAction('close');
+toastView.onclick = () => {
+    if (deadToastTab && request('select', { id: deadToastTab })) {
+        deadToastTab = '';
+        updateDeadToast();
+    }
+};
+toastDismiss.onclick = () => {
+    deadToastTab = '';
+    updateDeadToast();
 };
 element('compose').onclick = () => {
     if (!active) return;

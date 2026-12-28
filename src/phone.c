@@ -350,9 +350,23 @@ static void execute(uv_work_t* work) {
       result = RUN("select-window", "-t", (char*)id);
     else if (!strcmp(op, "close"))
       result = RUN("kill-window", "-t", (char*)id);
-    else if (!strcmp(op, "restart"))
+    else if (!strcmp(op, "restart")) {
+      char* active_id = NULL;
+      if (run((char*[]){"display-message", "-p", "-t", phone_session, "#{window_id}", NULL}, &active_id, NULL,
+              NULL) == 0)
+        active_id[strcspn(active_id, "\r\n")] = 0;
+      else {
+        free(active_id);
+        active_id = NULL;
+      }
       result = RUN("respawn-window", "-t", (char*)id);
-    else if (!strcmp(op, "rename")) {
+      if (!result && active_id && *active_id && strcmp(active_id, id)) {
+        free(out);
+        out = NULL;
+        result = RUN("select-window", "-t", active_id);
+      }
+      free(active_id);
+    } else if (!strcmp(op, "rename")) {
       const char* name = str(j->request, "name");
       if (!*name || strlen(name) > 128 || strpbrk(name, "\r\n\t")) {
         result = -1;
